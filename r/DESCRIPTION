@@ -1,0 +1,12 @@
+Package: charta
+Title: Chart Specifications for the Charta Web Renderer
+Version: 0.1.0
+Authors@R: person("Matouš", "Fiala", role = c("aut", "cre"), email = "matousfiala@gmail.com")
+Description: Writes chart data (CSV) and a JSON specification that the Charta
+    JavaScript renderer (js/charts.js in the same repository) turns into
+    interactive chart cards on a web page.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1)
+Imports: dplyr, jsonlite, purrr, readr, rlang
+Suggests: sf, RCzechia

@@ -1,0 +1,126 @@
+/* Charta: styles of the chart cards built by charts.js.
+   Colours come from the page's CSS variables (--bg, --bg-2, --line, --text-primary, --text-secondary, --text-muted,
+   --accent, --hover); the fallbacks are the Česko v číslech design. */
+
+/* ---------- chart card ---------- */
+.chart-card { margin: 52px 0 60px; padding-top: 20px; border-top: 1px solid var(--line, #DCD8CF); position: relative; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 25.5px; margin-bottom: 18px; }
+.chart-head > div:first-child { flex: 1 1 304px; min-width: 0; }
+/* .chart-card raises the specificity above `.article-page main h3`, whose top margin pushed the title below the buttons */
+.chart-card .chart-title { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.chart-subtitle { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary, #45433E); }
+
+/* switches (Graf / Tabulka, tabs, Rozdělit): buttons joined into a bordered group, the pressed one filled */
+.chart-controls { display: flex; flex: none; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; }
+.chart-tabs, .chart-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line, #DCD8CF); border-radius: 8px; overflow: hidden; }
+.chart-tabs[hidden], .chart-switch[hidden] { display: none; }
+.chart-switch { margin: 0 0 18px; }
+/* many (long) tabs, e.g. the ISV map: separate pills that wrap cleanly instead of one broken segmented bar */
+.chart-switch-many { gap: 6px; border: 0; border-radius: 0; overflow: visible; }
+.chart-switch-many .chart-tab { border: 1px solid var(--line, #DCD8CF); border-radius: 999px; box-shadow: none; padding: 4px 12px; }
+.chart-switch-many .chart-tab[aria-pressed="true"] { border-color: var(--text-secondary, #45433E); }
+.chart-tab {
+  padding: 5px 11px;
+  font: inherit; font-size: 12px; font-weight: 400;
+  background: none; border: 0;
+  color: var(--text-secondary, #45433E); cursor: pointer;
+}
+/* dividers on the left and top of every button; those on the outer edge are cut off by the group, so wrapped rows get one too */
+.chart-tab { box-shadow: -1px 0 0 var(--line, #DCD8CF), 0 -1px 0 var(--line, #DCD8CF); }
+.chart-tab:hover { color: var(--text-primary, #161616); background: var(--bg-2, #F2F0EB); }
+.chart-tab[aria-pressed="true"] { background: var(--bg-2, #F2F0EB); color: var(--text-primary, #161616); font-weight: 600; }
+/* facet toggle (options$facet): one small chart per series */
+.chart-facet-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.chart-facet-toggle svg { fill: currentColor; }
+.chart-facets { display: grid; row-gap: 22px; }
+/* the panel under the pointer on top, so its tooltip is not covered by the next panel */
+.chart-facets > svg { position: relative; }
+.chart-facets > svg:hover { z-index: 1; }
+
+.chart-body { min-height: 96px; }
+.chart-body figure { margin: 0; }
+.chart-body svg { max-width: 100%; }
+.chart-body [aria-label="tip"] { font-size: 11.5px; }
+.chart-body [aria-label="tip"] > path:first-child, .chart-body [aria-label="tip"] path { fill: var(--bg, #FBFAF7); stroke: var(--line, #DCD8CF); }
+
+/* Plot's own colour legends (its default is 10 px, with no specificity) */
+.chart-body [class*="-swatches"] { font-size: 11.5px; color: var(--text-secondary, #45433E); margin-bottom: 14px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 14px; font-size: 11.5px; color: var(--text-secondary, #45433E); }
+.chart-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+
+.chart-table-wrap { max-height: 336px; overflow: auto; border-top: 1px solid var(--line, #DCD8CF); border-bottom: 1px solid var(--line, #DCD8CF); }
+.chart-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-table th, .chart-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line, #DCD8CF); }
+.chart-table th { position: sticky; top: 0; background: var(--bg-2, #F2F0EB); font-weight: 600; }
+.chart-table .num { text-align: right; }
+.chart-table tbody tr:last-child td { border-bottom: 0; }
+
+/* year slider: two range inputs on one track, only their handles take the pointer */
+.chart-timeline { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 11px; }
+.timeline-year { flex: none; min-width: 2.6em; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; }
+.timeline-track { position: relative; flex: 1; min-width: 0; height: 22.5px; }
+.timeline-track::before, .timeline-fill { content: ""; position: absolute; top: 10.5px; height: 2px; }
+.timeline-track::before { left: 6.5px; right: 6.5px; background: var(--line, #DCD8CF); }
+.timeline-fill {
+  left: calc(6.5px + (100% - 13px) * var(--from, 0));
+  width: calc((100% - 13px) * (var(--to, 1) - var(--from, 0)));
+  background: var(--accent, #11457E);
+}
+.timeline-track input {
+  position: absolute; inset: 0; z-index: 2;
+  width: 100%; height: 22.5px; margin: 0; padding: 0;
+  background: none; pointer-events: none;
+  -webkit-appearance: none; appearance: none;
+}
+.timeline-track input::-webkit-slider-runnable-track { height: 22.5px; background: none; }
+.timeline-track input::-moz-range-track { background: none; }
+.timeline-track input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px; height: 11px; margin-top: 5.5px; border-radius: 50%;
+  background: var(--bg, #FBFAF7); border: 2px solid var(--accent, #11457E);
+  pointer-events: auto; cursor: grab;
+}
+.timeline-track input::-moz-range-thumb {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--bg, #FBFAF7); border: 2px solid var(--accent, #11457E);
+  pointer-events: auto; cursor: grab;
+}
+.timeline-track input:focus-visible { outline: none; }
+.timeline-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent, #11457E); outline-offset: 2px; }
+.timeline-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--accent, #11457E); outline-offset: 2px; }
+
+/* data note: a popover above the footer, shown on hover, focus or tap */
+.chart-source { position: relative; }
+.chart-note-button { font: inherit; background: none; border: 0; padding: 0; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 2.5px; }
+.chart-note-button:hover, .chart-note-button:focus-visible { color: var(--text-primary, #161616); }
+.chart-note-tip, .chart-term-tip {
+  display: none;
+  position: absolute; left: 0; bottom: calc(100% + 6.5px); z-index: 5;
+  width: max-content; max-width: min(352px, 100%);
+  padding: 8px 9.5px;
+  background: var(--bg, #FBFAF7); color: var(--text-secondary, #45433E);
+  border: 1px solid var(--line, #DCD8CF);
+  box-shadow: 0 1px 0 var(--line, #DCD8CF);
+  font-size: 11.5px; line-height: 1.5;
+}
+.chart-note:hover .chart-note-tip, .chart-note:focus-within .chart-note-tip { display: block; }
+
+/* inline tooltip in a title, subtitle or article text, written as [word::tooltip] */
+.chart-term { position: relative; text-decoration: underline dotted; text-decoration-thickness: 1px; text-decoration-color: var(--text-muted, #6B675F); text-underline-offset: 3px; cursor: help; }
+.chart-term:focus-visible { outline: 2px solid var(--accent, #11457E); outline-offset: 2px; }
+.chart-term-tip { top: calc(100% + 5px); bottom: auto; max-width: min(256px, 64vw); font-weight: 400; font-style: normal; text-align: left; hyphens: manual; text-decoration: none; }
+.chart-term:hover .chart-term-tip, .chart-term:focus .chart-term-tip { display: block; }
+
+.chart-footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6.5px 19px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line, #DCD8CF);
+  font-size: 11.5px; color: var(--text-muted, #6B675F);
+}
+.chart-actions { display: flex; gap: 16px; }
+.chart-action { font: inherit; background: none; border: 0; padding: 0; color: var(--text-primary, #161616); cursor: pointer; text-decoration: underline; text-underline-offset: 2.5px; }
+.chart-action:hover { color: var(--hover, #D7141A); }
+.chart-error { padding: 13px; background: var(--bg-2, #F2F0EB); border: 1px solid var(--line, #DCD8CF); color: var(--text-secondary, #45433E); font-size: 12px; }
+
+@media (max-width: 560px) {
+  .chart-card .chart-title { font-size: 14.5px; }
+}
