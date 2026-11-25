@@ -1,6 +1,6 @@
 # Charta
 
-Interactive chart cards for static websites. They are written from R and rendered in the browser.
+Interactive chart cards for static websites. D3+Plot chart generated based on json, with an R utility to generate it from a long dataframe. Inspired by OWID Grapher. Mainly for use in my other projects -- this is vibecoded so likely not very extendable or particularly nice.
 
 - **R** (`r/`, the package `charta`): `write_chart()` writes `chart_data/{id}.csv` with the data and `chart_data/{id}.json` with the chart specification.
 - **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, sources, and CSV and PNG download. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
