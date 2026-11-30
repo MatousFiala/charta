@@ -3,7 +3,7 @@
 Interactive chart cards for static websites. They are written from R and rendered in the browser.
 
 - **R** (`r/`, the package `charta`): `write_chart()` writes `chart_data/{id}.csv` with the data and `chart_data/{id}.json` with the chart specification.
-- **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, sources, and CSV and PNG download. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
+- **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, sources, and CSV and PNG download. A click on a table column header sorts by it: numbers highest first, text A–Z; a second click reverses the order, a third restores the order of the data. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
 
 The UI text and number formatting are Czech.
 
@@ -80,6 +80,7 @@ Chart types and their aesthetics (`labeller` = column shown to the reader instea
 | `line` | `x`, `y` | `colour`, `linetype`, `highlight` |
 | `bar` | `x` (category), `y` | `fill` (or `colour`), `highlight` |
 | `dot` | `x` (category: one row each, in data order, first on top), `y` | `colour` (one point per series, joined by a grey line), `highlight` |
+| `scatter` | `x`, `y` (both numeric: one point per row) | `colour`, `label` (names the point in the tooltip), `highlight` |
 | `map` | `geometry` (region code), `fill` | `highlight` |
 | `pyramid` | `x` (age), `y` (count), `fill` (the two sides, first value on the left), `frame` (year) | `linetype` |
 
@@ -104,6 +105,7 @@ Each aesthetic can have a `format` and a `unit`. A short unit is shown on the ax
 | `line` | highlighted line in colour, the rest grey | highlighted line thicker, the rest thin and paler |
 | `bar` | highlighted bar in colour, the rest grey | bold category label (also in facet panels) |
 | `dot` | highlighted points in colour, the rest grey | bold category label |
+| `scatter` | highlighted points in colour, the rest grey | dark ring around highlighted points |
 | `map` | — | dark outline around highlighted regions |
 
 For a line chart without `colour`, lines are told apart by `linetype` and `highlight` only, so several countries need a `colour` aesthetic too.
@@ -112,7 +114,7 @@ An aesthetic with `show = FALSE` is still drawn, but gets no legend (for `x`/`y`
 
 In `title` and `subtitle`, and in the text of an article, `[word::tooltip]` underlines the word and shows the tooltip on hover, focus or tap: `"HDP v [paritě kupní síly::Přepočet podle cenových hladin]"`. Elsewhere (axis labels, data note, PNG) only the word is kept.
 
-`source` is a list of sources, each `list(name, dataset, url, retrieved)`. A map credits its boundaries automatically, as their licences require: `geo_sources` (default `getOption("charta.geo_sources", default_geo_sources())`) maps each geo file to its source. The defaults are ČÚZK for SO ORP and Eurostat GISCO © EuroGeographics for kraje; another file gets no credit until you add it. Sources with the same `name` are shown together, one numbered link per dataset: "Zdroje: ČSÚ (1, 2), Maddison". `data_note` is shown in a tooltip next to the sources.
+`source` is a list of sources, each `list(name, dataset, url, retrieved)`. A map credits its boundaries automatically, as their licences require: `geo_sources` (default `getOption("charta.geo_sources", default_geo_sources())`) maps each geo file to its source. The defaults are ČÚZK for SO ORP and okresy and Eurostat GISCO © EuroGeographics for kraje; another file gets no credit until you add it. Sources with the same `name` are shown together, one numbered link per dataset: "Zdroje: ČSÚ (1, 2), Maddison". `data_note` is shown in a tooltip next to the sources.
 
 `tabs` puts a switch into the chart that swaps aesthetics, e.g. between two measures. It is a list of `list(id, label)`; an aesthetic with `tab = "id"` is drawn only in that tab, one without `tab` in every tab. All tabs of a map share `geometry`, and a year `x` is shared too (it drives the year slider); any other `x` can have a `tab`, e.g. wages in Kč in one tab and in % of the average wage in another. The first tab is shown first, and the table and CSV keep all columns. A tab of a line, bar or dot chart can draw as another of these types: `list(id = "progrese", label = "Progrese", type = "bar")`.
 
@@ -129,9 +131,11 @@ aes = list(
 
 | option | applies to | meaning |
 |---|---|---|
-| `y_zero` | line, dot | start the value axis at zero (default `TRUE` on line, `FALSE` on dot) |
+| `y_zero` | line, dot, scatter | start the value axis at zero (default `TRUE` on line, `FALSE` on dot) |
 | `y_log` | line | logarithmic y axis |
-| `y_domain` | line, bar, dot | fixed axis range, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero) |
+| `trend` | scatter | `TRUE` adds a least-squares line with its 95 % band |
+| `x_zero`, `x_domain` | scatter | start the x axis at zero (default `FALSE`, like `y_zero`); fixed x range |
+| `y_domain` | line, bar, dot, scatter | fixed axis range, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero) |
 | `highlight` | line, bar | series drawn in colour, the rest in grey |
 | `colour_scheme` | line, bar, dot | ordered series (e.g. wage levels) in shades of one colour, light to dark in data order: any d3 scheme with one hue, e.g. `"blues"`, `"greens"`, `"purples"` |
 | `horizontal` | bar | horizontal bars (default: when there are more than 6 text categories) |
@@ -153,22 +157,27 @@ aes = list(
 | `facet_columns` | line, bar, dot | at most this many panels across (default 3) |
 | `facet_scale` | line, bar, dot | `"independent"` (default): each panel its own y axis, to show each series' trend; `"shared"`: every panel on the same axis, so sizes can be compared |
 | `height` | all | chart height in px |
-| `annotations` | line, bar, dot | reference lines, see below |
+| `annotations` | line, bar, dot, scatter | reference lines, see below |
 
 A `colour` or `fill` aesthetic can fix the colour of each series with `colours`, e.g. `list(type = "fill", field = "polozka", colours = list("Příjmy" = "#2F6DB5", "Výdaje" = "#eb6834"))`; series not listed take the palette colour of their position. Facet panels use the same colours.
 
-On a map, `scheme`, `reverse`, `midpoint` and `fill_domain` can also be set on a `fill` aesthetic, where they override `options`. That gives each tab its own colour scale, e.g. `list(type = "fill", field = "exekuce", tab = "exekuce", scheme = "oranges")`.
+`fill_log = TRUE` on a map gives a logarithmic colour scale (ticks at 1, 2 and 5 × 10ⁿ; the legend title gets "(barva dle logaritmické škály)"), for counts that span orders of magnitude; every value must be above zero.
+
+On a map, `scheme`, `reverse`, `midpoint`, `fill_domain` and `fill_log` can also be set on a `fill` aesthetic, where they override `options`. That gives each tab its own colour scale, e.g. `list(type = "fill", field = "exekuce", tab = "exekuce", scheme = "oranges")`.
 
 `annotations` draws dashed reference lines with a label along them: `list(x = ...)` is a vertical line at a value of `x` (for bars, one of the categories), `list(y = ...)` a horizontal line at a value of `y`. A vertical line has vertical text, a horizontal one horizontal text above its right end. `dash = FALSE` makes the line solid; `label` is optional. `align` = `"top"` (default), `"centre"` or `"bottom"` places the label along a vertical line; for a horizontal line it puts the label above, on or below the line. Lines outside the years chosen with the slider are not drawn. With `tab = "..."` a line is drawn only in that tab.
+
+A pair of values, `list(x = c(from, to))` or `list(y = c(from, to))`, draws a span instead: a grey band behind the data, like recession bars (a recession, a reform period), with its label horizontal inside it, at the top of an x span, left-aligned and wrapped to the width of the band (`align = "bottom"` or `"centre"` moves it) and at the right end of a y span. A span is cut at the edge of the years chosen with the slider. Spans work on line, dot and scatter charts, not on bars.
 
 ```r
 options = list(annotations = list(
     list(x = 2008, label = "Finanční krize"),
     list(x = 2020, label = "Covid"),
+    list(x = c(2008, 2009), label = "Recese"),
     list(y = 0.05, label = "Cíl", dash = FALSE, align = "bottom")
 ))
 ```
 
-`write_geo(dir = "geo")` downloads the kraje boundaries (Eurostat GISCO) into `geo/kraje.geojson`; its `NUTS_ID` equals the ČSÚ kraj code (`CZ010`, …). It also writes `geo/orp.geojson` (správní obvody ORP from the `RCzechia` package, simplified; needs `sf`), used with `options = list(geo = "orp.geojson", geo_key = "KOD_ORP")`; `KOD_ORP` equals the ČSÚ ORP code, Praha is `1000`.
+`write_geo(dir = "geo")` downloads the kraje boundaries (Eurostat GISCO) into `geo/kraje.geojson`; its `NUTS_ID` equals the ČSÚ kraj code (`CZ010`, …). It also writes `geo/orp.geojson` (správní obvody ORP from the `RCzechia` package, simplified; needs `sf`), used with `options = list(geo = "orp.geojson", geo_key = "KOD_ORP")`; `KOD_ORP` equals the ČSÚ ORP code, Praha is `1000`. And `geo/okresy.geojson` (okresy, same source), used with `options = list(geo = "okresy.geojson", geo_key = "KOD_LAU1")`; `KOD_LAU1` equals the okres code in DataStat (`CZ0201`, …), Praha is `CZ0100`.
 
 **PNG export.** "Stáhnout PNG" draws the chart again off screen at a fixed width (760 px, at 2× resolution), so an export has the same proportions whatever the screen it came from. Title, subtitle (with the current tab) and sources wrap onto several lines; legends and facet panels are included, and the chart text uses the embedded Inter.

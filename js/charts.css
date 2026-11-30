@@ -53,6 +53,10 @@
 .chart-table th, .chart-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line, #DCD8CF); }
 .chart-table th { position: sticky; top: 0; background: var(--bg-2, #F2F0EB); font-weight: 600; }
 .chart-table .num { text-align: right; }
+.chart-sort { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; font-weight: 600; }
+.chart-sort:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chart-sort:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+.chart-sort-mark { font-size: 9px; min-width: 9px; }
 .chart-table tbody tr:last-child td { border-bottom: 0; }
 
 /* year slider: two range inputs on one track, only their handles take the pointer */

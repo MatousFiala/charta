@@ -1,9 +1,10 @@
-write_chart <- function(df, id, type = c("line", "bar", "dot", "map", "pyramid"), title, subtitle, aes, source, data_note, options = NULL, tabs = NULL,
+write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map", "pyramid"), title, subtitle, aes, source, data_note, options = NULL, tabs = NULL,
                         dir = "chart_data", geo_sources = getOption("charta.geo_sources", default_geo_sources())) {
     #' Writes charts data and metadata in a csv and json file in `dir` (default chart_data), respectivelly
     #' df = long df with chart data 
     #' id = slug of chart. used for file names
-    #' type = line, bar, dot, map or pyramid (dot: one row per x category, a point per colour series at y; population pyramid: x = age, y = count, fill = the two sides,
+    #' type = line, bar, dot, scatter, map or pyramid (dot: one row per x category, a point per colour series at y;
+    #'   scatter: one point per row at numeric x and y, a `label` aesthetic names the point in the tooltip; population pyramid: x = age, y = count, fill = the two sides,
     #'   the first value on the left, frame = the year shown; see README)
     #' title, subtitle = text; "[word::tooltip]" underlines the word and shows the tooltip on hover
     #' aes = list of aesthetic mappings, each a list of:
@@ -30,7 +31,8 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "map", "pyramid")
     #' options = optional named list of display options, see README (e.g. list(y_zero = FALSE, sort = "desc"))
     #'   options$annotations: reference lines on line and bar charts, each list(x = ...) or list(y = ...),
     #'   with label = "" (text along the line), dash = FALSE for a solid line (dashed by default) and
-    #'   align = "top" | "centre" | "bottom" (where the label sits; default top); tab = "" shows it in that tab only
+    #'   align = "top" | "centre" | "bottom" (where the label sits; default top); tab = "" shows it in that tab only;
+    #'   x = c(from, to) or y = c(from, to) is a shaded span instead (line, dot, scatter), e.g. a recession
     #'   options$facet = TRUE: a toggle that splits the chart into one small chart per series (line: colour,
     #'   bar: fill), each panel with its own y axis; options$facet_scale = "shared" puts them on one axis
     # write_chart(
@@ -63,7 +65,7 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "map", "pyramid")
     tab_ids <- map_chr(tabs, ~as.character(.x$id %||% NA))
     aes_tabs <- map_chr(aes, ~as.character(.x$tab %||% NA))
     views <- map(if (length(tabs)) tab_ids else NA, ~aeses[is.na(aes_tabs) | aes_tabs %in% .x])
-    required <- list(line = c("x", "y"), bar = c("x", "y"), dot = c("x", "y"), map = c("geometry", "fill"), pyramid = c("x", "y", "fill", "frame"))[[type]]
+    required <- list(line = c("x", "y"), bar = c("x", "y"), dot = c("x", "y"), scatter = c("x", "y"), map = c("geometry", "fill"), pyramid = c("x", "y", "fill", "frame"))[[type]]
 
     needed <- map_chr(aes, ~.x$field)
     formats <- unlist(map(aes, ~.x$format))
@@ -78,14 +80,16 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "map", "pyramid")
               "A tab type must be line, bar or dot, in a line, bar or dot chart" =
                   all(map_lgl(tabs, ~is.null(.x$type) || (.x$type %in% c("line", "bar", "dot") && type %in% c("line", "bar", "dot")))),
               "An aesthetic has a tab that is not in tabs" = all(aes_tabs %in% c(tab_ids, NA)),
-              "Line, bar and dot require x and y aesthetic, map geometry and fill, pyramid x, y, fill and frame (in every tab)" =
+              "Line, bar, dot and scatter require x and y aesthetic, map geometry and fill, pyramid x, y, fill and frame (in every tab)" =
                   all(map_lgl(views, ~all(required %in% .x))),
               "Tabs share the geometry aesthetic (map) and a year x (the year slider): it cannot have a tab" =
                   all(map_lgl(aes[aeses == required[1]], ~is.null(.x$tab) || (required[1] == "x" && !identical(.x$format, "year")))),
               "An aesthetic type is used twice (in the same tab)" = !any(map_lgl(views, ~anyDuplicated(.x) > 0)),
               "Annotations must be a list of lists, each with either x or y (line, bar and dot charts only)" =
-                  is.null(annotations) || (type %in% c("line", "bar", "dot") && is.null(names(annotations)) &&
+                  is.null(annotations) || (type %in% c("line", "bar", "dot", "scatter") && is.null(names(annotations)) &&
                       all(map_lgl(annotations, ~is.list(.x) && xor(!is.null(.x$x), !is.null(.x$y))))),
+              "An annotation has one value of x or y (a line) or two, c(from, to) (a span)" =
+                  all(map_lgl(annotations, ~length(.x$x %||% .x$y) %in% 1:2)),
               "Annotation align must be top, centre or bottom" =
                   all(map_lgl(annotations, ~is.null(.x$align) || .x$align %in% c("top", "centre", "center", "bottom"))),
               "An annotation has a tab that is not in tabs" =
@@ -122,6 +126,8 @@ default_geo_sources <- function() {
     list(
         "orp.geojson" = list(name = "\u010C\u00DAZK", dataset = "Hranice spr\u00E1vn\u00EDch obvod\u016F ORP (R\u00DAIAN, p\u0159es bal\u00ED\u010Dek RCzechia)",
                              url = "https://cuzk.gov.cz/ruian/"),
+        "okresy.geojson" = list(name = "\u010C\u00DAZK", dataset = "Hranice okres\u016F (R\u00DAIAN, p\u0159es bal\u00ED\u010Dek RCzechia)",
+                                url = "https://cuzk.gov.cz/ruian/"),
         "kraje.geojson" = list(name = "Eurostat GISCO", dataset = "Hranice kraj\u016F (NUTS 2021) \u00A9 EuroGeographics",
                                url = "https://ec.europa.eu/eurostat/web/gisco/geodata/statistical-units/territorial-units-statistics")
     )

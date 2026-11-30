@@ -208,10 +208,21 @@ function gradient(o, n) {
 // so a vertical line has vertical text. align (top | centre | bottom, default top): where the label sits
 // along a vertical line; for a horizontal line, whether it sits above, on or below the line (at its right end). `ch` = which scale x and y values are on (swapped for horizontal bars),
 // `xValue` turns an x value into the one in the data, or null when it is not shown (year slider).
-const annotationValues = (o) => (o.annotations ?? []).filter((a) => a.y != null).map((a) => +a.y);
-function annotationMarks(o, { ch = { x: "x", y: "y" }, xValue = (v) => v } = {}) {
+// A pair of values, {x: [from, to]} or {y: [from, to]}, is a span instead: a shaded band with the label
+// horizontal inside it (at the top of an x span, at the right end of a y span). `xRange` = the x values shown,
+// to cut an x span at the edge of the years chosen; `spans = false` where x is a category (bars): none drawn.
+// The band goes under the data (a solid grey, like recession bars): call with layer = "under" before the data
+// marks; the default layer "over" gives the lines and labels.
+const annotationValues = (o) => (o.annotations ?? []).filter((a) => a.y != null).flatMap((a) => [a.y].flat().map(Number));
+function annotationMarks(o, { ch = { x: "x", y: "y" }, xValue = (v) => v, xRange = null, spans = true, layer = "over" } = {}) {
   return (o.annotations ?? []).flatMap((a) => {
     const along = a.x != null ? "x" : "y";
+    if (Array.isArray(a[along])) {
+      if (!spans) return [];
+      const [band, text] = spanMarks(a, along, ch[along], along === "x" ? xRange : null);
+      return (layer === "under" ? [band] : [text]).filter(Boolean);
+    }
+    if (layer === "under") return [];
     const v = along === "x" ? xValue(a.x) : +a.y;
     if (v == null || Number.isNaN(v)) return [];
     const channel = ch[along];
@@ -238,6 +249,53 @@ function annotationMarks(o, { ch = { x: "x", y: "y" }, xValue = (v) => v } = {})
     });
     return [rule, text];
   });
+}
+
+// A shaded band from a.x (or a.y) = [from, to] on the scale `channel`; `range` = [lo, hi] shown, or null.
+// Returns [band, label] (label null without a.label), or [] when the span is outside the range.
+function spanMarks(a, along, channel, range) {
+  let [v1, v2] = a[along].map((v) => (along === "y" ? +v : v));
+  if (range) {
+    const [lo, hi] = range;
+    if (lo instanceof Date) [v1, v2] = [new Date(v1), new Date(v2)];
+    if (v2 < lo || v1 > hi) return []; // outside the chosen years: not drawn
+    [v1, v2] = [v1 < lo ? lo : v1, v2 > hi ? hi : v2];
+  }
+  const vertical = channel === "x";
+  const band = Plot.rect([{ v1, v2 }], {
+    [`${channel}1`]: "v1", [`${channel}2`]: "v2", fill: INK_3, fillOpacity: 0.28,
+  });
+  if (!a.label) return [band, null];
+  const mid = v1 instanceof Date ? new Date((+v1 + +v2) / 2) : (v1 + v2) / 2; // (y span)
+  const align = { center: "middle", centre: "middle", middle: "middle", bottom: "bottom" }[a.align] ?? "top";
+  if (vertical) return [band, spanLabel(a.label, v1, v2, channel, align)];
+  const text = Plot.text([{ v: mid, label: plain(a.label) }], {
+    [channel]: "v", text: "label",
+    fill: INK_2, fontSize: 12, stroke: BG, strokeWidth: 3, paintOrder: "stroke",
+    frameAnchor: "right", textAnchor: "end", lineAnchor: "middle", dx: -4,
+  });
+  return [band, text];
+}
+
+// The label of an x span: wrapped to the width of the band (a word per line at least) and left-aligned in it,
+// at its top, middle or bottom. A function mark, because the width of the band is known only once x is scaled.
+function spanLabel(label, v1, v2, channel, align) {
+  return (index, scales, values, dim) => {
+    const pad = 4, size = 12, lineHeight = 14;
+    const left = scales[channel](v1), right = scales[channel](v2);
+    const font = measure.font; // other code measures with the font it last set: put it back
+    measure.font = `${size}px ${FONT}`;
+    const lines = wrapLines(measure, plain(label), Math.max(right - left - 2 * pad, 0));
+    measure.font = font;
+    const top = dim.marginTop, bottom = dim.height - dim.marginBottom;
+    const block = lines.length * lineHeight;
+    const y0 = align === "bottom" ? bottom - pad - block : align === "middle" ? (top + bottom - block) / 2 : top + pad;
+    const text = d3.create("svg:text")
+      .attr("font-size", size).attr("text-anchor", "start").attr("fill", INK_2).attr("stroke", BG).attr("stroke-width", 3)
+      .attr("paint-order", "stroke").attr("stroke-linejoin", "round");
+    lines.forEach((l, i) => text.append("tspan").attr("x", left + pad).attr("y", y0 + i * lineHeight).attr("dy", "0.8em").text(l));
+    return text.node();
+  };
 }
 
 // ---------- chart types ----------
@@ -278,13 +336,14 @@ function lineChart(spec, data, A, o, width, all) {
     },
     color: colour ? colourScale(all, A.colour, o, hi) : undefined,
     marks: [
+      ...annotationMarks(o, { xRange: d3.extent(data, (d) => d[x]), layer: "under" }),
       zero ? Plot.ruleY([0]) : null,
       ...dashValues.map((v, i) =>
         Plot.lineY(dash ? data.filter((d) => d[dash] === v) : data, {
           x, y, z: series, stroke, ...weight,
           strokeDasharray: DASHES[i % DASHES.length],
         })),
-      ...annotationMarks(o, { xValue: (v) => {
+      ...annotationMarks(o, { xRange: d3.extent(data, (d) => d[x]), xValue: (v) => {
         const [lo, hi] = d3.extent(data, (d) => d[x]);
         if (lo instanceof Date) v = new Date(v);
         return v >= lo && v <= hi ? v : null; // outside the chosen years: not drawn
@@ -349,7 +408,7 @@ function barChart(spec, data, A, o, width, all) {
       horizontal ? Plot.ruleX([0]) : Plot.ruleY([0]),
       ...totalMarks(data, { cat, y, catCh, valCh, on: o.totals && fillA && !grouped }),
       ...annotationMarks(o, {
-        ch: { x: catCh, y: valCh },
+        ch: { x: catCh, y: valCh }, spans: false,
         // a category that is shown; none for side-by-side groups, whose categories are facets
         xValue: (v) => (grouped ? null : domain.find((c) => String(c) === String(v)) ?? null),
       }),
@@ -394,7 +453,8 @@ function rangeChart(spec, data, A, o, width) {
       x: { label: null, tickFormat: tickOf(A.x), ticks: Math.max(2, Math.min(x1 - x0, Math.floor(width / 70))) },
       y: valAxis,
       marks: [
-        ...annotationMarks(o, { xValue: (v) => (v >= x0 && v <= x1 ? v : null) }),
+        ...annotationMarks(o, { xRange: [x0, x1], layer: "under" }),
+        ...annotationMarks(o, { xRange: [x0, x1], xValue: (v) => (v >= x0 && v <= x1 ? v : null) }),
         Plot.ruleX(rows, { x: "c", y1: "lo", y2: "hi", stroke, strokeWidth: 2 }),
         Plot.ruleY(rows, { y: "lo", x1: (r) => r.c - cap, x2: (r) => r.c + cap, stroke, strokeWidth: 2 }),
         Plot.ruleY(rows, { y: "hi", x1: (r) => r.c - cap, x2: (r) => r.c + cap, stroke, strokeWidth: 2 }),
@@ -412,7 +472,7 @@ function rangeChart(spec, data, A, o, width) {
       y: { label: null, domain: cats, tickFormat: (d) => fmt(A.x, d, { tick: true }) },
       x: { ...valAxis, ticks: fitTicks(A.y, values, o, width - left, o.y_zero ?? false) },
       marks: [
-        ...annotationMarks(o, { ch: { x: "y", y: "x" }, xValue: (v) => cats.find((c) => String(c) === String(v)) ?? null }),
+        ...annotationMarks(o, { ch: { x: "y", y: "x" }, spans: false, xValue: (v) => cats.find((c) => String(c) === String(v)) ?? null }),
         Plot.ruleY(rows, { y: "c", x1: "lo", x2: "hi", stroke, strokeWidth: 2 }),
         Plot.tickX(rows, { y: "c", x: "lo", stroke, strokeWidth: 2, insetTop: 7, insetBottom: 7 }),
         Plot.tickX(rows, { y: "c", x: "hi", stroke, strokeWidth: 2, insetTop: 7, insetBottom: 7 }),
@@ -458,13 +518,53 @@ function dotChart(spec, data, A, o, width, all) {
     color: colour ? colourScale(all, A.colour, o) : undefined,
     marks: [
       Plot.ruleY(rows, { y: "c", x1: "lo", x2: "hi", stroke: "#d6d4cd", strokeWidth: 2 }),
-      ...annotationMarks(o, { ch: { x: "y", y: "x" }, xValue: (v) => cats.find((c) => String(c) === String(v)) ?? null }),
+      ...annotationMarks(o, { ch: { x: "y", y: "x" }, spans: false, xValue: (v) => cats.find((c) => String(c) === String(v)) ?? null }),
       Plot.dot(data, { y: cat, x: y, fill, r: 5, stroke: BG, strokeWidth: 1, title: tipText(spec.aes), tip: true }),
     ],
   });
   // colour already gives the series: the highlighted categories get a bold label instead
   if (hi && colour) boldTicks(plot, data.filter(hi).map((d) => d[cat]));
   return plot;
+}
+
+// Scatter plot: one point per row at (x, y), both numeric. colour: groups of points; highlight: points in colour
+// among grey ones (or a dark ring when colour is taken). A `label` aesthetic only names the point in the tooltip.
+// options.trend = TRUE adds a least-squares line with its 95 % band; x_zero / y_zero start an axis at zero,
+// x_domain / y_domain fix its range.
+function scatterChart(spec, data, A, o, width, all) {
+  const x = A.x.field, y = A.y.field;
+  const colour = A.colour && label(A.colour);
+  const hi = highlighter(A);
+  const fill = colour ?? (hi ? (d) => (hi(d) ? PALETTE[0] : MUTED) : PALETTE[0]);
+  if (hi) data = d3.sort(data, hi); // highlighted points last, on top
+  const xs = data.map((d) => d[x]), ys = [...data.map((d) => d[y]), ...annotationValues(o)];
+  const left = axisMargin(A.y, ys, { y_domain: o.y_domain }, o.y_zero ?? false);
+  return Plot.plot({
+    ...base(o, width),
+    height: o.height ?? Math.round(Math.min(520, Math.max(320, width * 0.62))),
+    marginLeft: left,
+    marginBottom: 44,
+    x: {
+      label: shown(A.x) ? axisLabel(A.x) : null, labelAnchor: "center", labelOffset: 38, grid: true,
+      tickFormat: tickOf(A.x), domain: o.x_domain, zero: o.x_zero ?? false,
+      ticks: fitTicks(A.x, xs, { y_domain: o.x_domain }, width - left - 20, o.x_zero ?? false),
+    },
+    y: {
+      label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y),
+      domain: o.y_domain, zero: o.y_zero ?? false,
+    },
+    color: colour ? colourScale(all, A.colour, o) : undefined,
+    marks: [
+      ...annotationMarks(o, { layer: "under" }),
+      ...annotationMarks(o),
+      o.trend ? Plot.linearRegressionY(data, { x, y, stroke: INK_3, fill: INK_3, fillOpacity: 0.08, strokeWidth: 1.5 }) : null,
+      Plot.dot(data, {
+        x, y, fill, r: 4.5, fillOpacity: 0.85, stroke: BG, strokeWidth: 0.8,
+        title: tipText(spec.aes), tip: true,
+      }),
+      hi && colour ? Plot.dot(data.filter(hi), { x, y, r: 6.5, stroke: INK, strokeWidth: 1.5 }) : null,
+    ],
+  });
 }
 
 // options.totals on a stacked bar chart: a dark tick at each category's net total (negative parts subtracted)
@@ -507,8 +607,10 @@ async function mapChart(spec, data, A, o, width) {
   const hi = highlighter(A);
   // colour settings on the fill aesthetic win over options: each tab can have its own scale
   const c = { ...o };
-  for (const k of ["scheme", "reverse", "midpoint", "fill_domain"]) if (A.fill[k] != null) c[k] = A.fill[k];
+  for (const k of ["scheme", "reverse", "midpoint", "fill_domain", "fill_log"]) if (A.fill[k] != null) c[k] = A.fill[k];
   const diverging = c.midpoint != null;
+  // fill_log: logarithmic colour scale, for counts spanning orders of magnitude (all values must be > 0)
+  const log = !diverging && c.fill_log === true;
   width = Math.min(width, 760);
   const [, [, height]] = d3.geoPath(d3.geoMercator().fitWidth(width, fc)).bounds(fc);
 
@@ -518,7 +620,7 @@ async function mapChart(spec, data, A, o, width) {
     projection: { type: o.projection ?? "mercator", domain: fc },
     color: {
       // midpoint: two-sided scale around that value (e.g. 0 for a change); scheme: a name, or a list of colours
-      type: diverging ? "diverging" : "linear", pivot: diverging ? c.midpoint : undefined,
+      type: diverging ? "diverging" : log ? "log" : "linear", pivot: diverging ? c.midpoint : undefined,
       ...(Array.isArray(c.scheme) ? { interpolate: d3.piecewise(d3.interpolateRgb, c.scheme) }
         : paleStart(c.scheme ?? (diverging ? null : "blues"), diverging) ? { interpolate: paleStart(c.scheme ?? "blues", diverging) }
         : { scheme: c.scheme ?? "rdylgn" }), // default: blues, or red–yellow–green around a midpoint
@@ -545,13 +647,28 @@ async function mapChart(spec, data, A, o, width) {
   // Colour legend, drawn separately so that it is wide enough and has only as many ticks as fit
   const tickWidth = axisMargin(A.fill, data.map((d) => d[A.fill.field]), o, false);
   const legendWidth = Math.min(width, 360);
+  const fit = Math.max(2, Math.floor((legendWidth - 40) / (tickWidth + 12)));
   const legend = plot.legend("color", {
-    label: withUnit(A.fill), width: legendWidth, height: 54, marginLeft: 20, marginRight: 20,
-    ticks: Math.max(2, Math.floor((legendWidth - 40) / (tickWidth + 12))),
+    label: withUnit(A.fill) + (log ? " (barva dle logaritmické škály)" : ""), width: legendWidth, height: 54, marginLeft: 20, marginRight: 20,
+    ticks: log ? logTicks(c.fill_domain ?? d3.extent(data, (d) => d[A.fill.field]), legendWidth - 40, (v) => fmt(A.fill, v, { tick: true })) : fit,
     tickFormat: (v) => fmt(A.fill, v, { tick: true }),
     style: { fontFamily: FONT, fontSize: "13px" },
   });
   return h("div", {}, legend, plot); // the map stays the last svg (see downloadPng)
+}
+
+// Ticks of a log scale: 1, 2 and 5 × 10^k within [lo, hi], fewer (1 and 3, then 1) when their labels would not
+// fit side by side in `avail` px. On a log scale the gaps are uneven, so the narrowest gap must hold both labels.
+function logTicks([lo, hi], avail, format) {
+  measure.font = `13px ${FONT}`;
+  const x = d3.scaleLog([lo, hi], [0, avail]);
+  for (const steps of [[1, 2, 5], [1, 3], [1]]) {
+    const ticks = d3.range(Math.floor(Math.log10(lo)), Math.ceil(Math.log10(hi)) + 1)
+      .flatMap((k) => steps.map((m) => m * 10 ** k)).filter((t) => t >= lo && t <= hi);
+    const w = ticks.map((t) => measure.measureText(format(t)).width);
+    if (ticks.every((t, i) => i === 0 || x(t) - x(ticks[i - 1]) >= (w[i] + w[i - 1]) / 2 + 8)) return ticks;
+  }
+  return d3.range(Math.ceil(Math.log10(lo)), Math.floor(Math.log10(hi)) + 1).map((k) => 10 ** k);
 }
 
 // Population pyramid: x = age (vertical axis, one bar per age), y = count, fill = the two sides (first value on
@@ -605,7 +722,7 @@ function sortLast(cats, o) {
   return [...cats.filter((c) => !last.includes(String(c))), ...cats.filter((c) => last.includes(String(c)))];
 }
 
-const TYPES = { line: lineChart, bar: barChart, dot: dotChart, map: mapChart, pyramid: pyramidChart };
+const TYPES = { line: lineChart, bar: barChart, dot: dotChart, scatter: scatterChart, map: mapChart, pyramid: pyramidChart };
 
 // ---------- facets (small multiples) ----------
 // options.facet = TRUE adds a toggle that splits a line or dot chart (by colour) or a stacked bar chart (by fill) into one
@@ -690,7 +807,9 @@ function facetChart(spec, data, A, o, width, all) {
     const yScale = { label: null, grid: true, tickFormat: yTick, domain: dom, nice: true, ticks: 3 };
     measure.font = `13px ${FONT}`; // the chart font size; + tick (6 px), its padding and a little room
     const left = Math.ceil(d3.max(d3.scaleLinear(dom).nice(3).ticks(3), (t) => measure.measureText(yTick(t)).width)) + 24;
-    const every = Math.ceil(xs.length / Math.max(2, Math.floor((pw - left) / 42))); // year labels that fit
+    // labels that fit side by side: years need about 42 px, longer category labels their own width
+    const widest = d3.max(xs, (c) => measure.measureText(fmt(A.x, c, { tick: true })).width) ?? 0;
+    const every = Math.ceil(xs.length / Math.max(2, Math.floor((pw - left) / Math.max(42, widest + 12))));
     const marks = spec.type === "bar"
       ? [Plot.barY(rows, { x, y, fill: colour, title, tip: true }), Plot.ruleY([0])]
       : [Plot.ruleY([0]), Plot.line(rows, { x, y, stroke: colour, strokeWidth: 2 }),
@@ -741,14 +860,48 @@ function tableColumns(spec, data) {
   return cols.filter((c, i) => cols.findIndex((d) => d.field === c.field) === i);
 }
 
+// A click on a column header sorts by that column: numbers from the highest, text from A; a second click
+// turns the order round, a third brings back the order of the data. Empty cells stay last. The sort of each
+// chart is kept (per spec) when the table is drawn again, e.g. after the year slider moves.
+const tableSorts = new WeakMap();
 function dataTable(spec, data) {
   const cols = tableColumns(spec, data);
   const head = (c) => (c.a ? withUnit(c.a) : c.label);
   const cell = (c, v) => (c.a ? fmt(c.a, v) : raw(v));
-  return h("table", { class: "chart-table" },
-    h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, head(c))))),
-    h("tbody", {}, data.map((d) =>
-      h("tr", {}, cols.map((c) => h("td", { class: typeof d[c.field] === "number" ? "num" : null }, cell(c, d[c.field])))))));
+  const isNum = (c) => typeof data.find((d) => d[c.field] != null)?.[c.field] === "number";
+  const collator = new Intl.Collator("cs", { numeric: true });
+  const table = h("table", { class: "chart-table" });
+  const draw = () => {
+    const sort = tableSorts.get(spec);
+    const col = sort && cols.find((c) => c.field === sort.field);
+    let rows = data;
+    if (col) {
+      const sign = sort.dir === "asc" ? 1 : -1;
+      const cmp = isNum(col) ? (a, b) => a - b : (a, b) => collator.compare(String(a), String(b));
+      rows = [...data].sort((p, q) => {
+        const a = p[col.field], b = q[col.field];
+        if (a == null || b == null) return (a == null) - (b == null); // empty last, either way
+        return sign * cmp(a, b);
+      });
+    }
+    const click = (c) => () => {
+      const first = isNum(c) ? "desc" : "asc";
+      const next = !sort || sort.field !== c.field ? first : sort.dir === first ? (first === "asc" ? "desc" : "asc") : null;
+      if (next) tableSorts.set(spec, { field: c.field, dir: next }); else tableSorts.delete(spec);
+      draw();
+    };
+    table.replaceChildren(
+      h("thead", {}, h("tr", {}, cols.map((c) => {
+        const dir = col === c ? sort.dir : null;
+        return h("th", { class: isNum(c) ? "num" : null, "aria-sort": dir ? (dir === "asc" ? "ascending" : "descending") : null },
+          h("button", { type: "button", class: "chart-sort", onclick: click(c) }, head(c),
+            h("span", { class: "chart-sort-mark", "aria-hidden": "true" }, dir === "asc" ? "▲" : dir === "desc" ? "▼" : "")));
+      }))),
+      h("tbody", {}, rows.map((d) =>
+        h("tr", {}, cols.map((c) => h("td", { class: typeof d[c.field] === "number" ? "num" : null }, cell(c, d[c.field])))))));
+  };
+  draw();
+  return table;
 }
 
 // Sources grouped by publisher: "ČSÚ (1, 2), Maddison Project". Each link opens one dataset.
