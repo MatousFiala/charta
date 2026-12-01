@@ -181,3 +181,10 @@ options = list(annotations = list(
 `write_geo(dir = "geo")` downloads the kraje boundaries (Eurostat GISCO) into `geo/kraje.geojson`; its `NUTS_ID` equals the ČSÚ kraj code (`CZ010`, …). It also writes `geo/orp.geojson` (správní obvody ORP from the `RCzechia` package, simplified; needs `sf`), used with `options = list(geo = "orp.geojson", geo_key = "KOD_ORP")`; `KOD_ORP` equals the ČSÚ ORP code, Praha is `1000`. And `geo/okresy.geojson` (okresy, same source), used with `options = list(geo = "okresy.geojson", geo_key = "KOD_LAU1")`; `KOD_LAU1` equals the okres code in DataStat (`CZ0201`, …), Praha is `CZ0100`.
 
 **PNG export.** "Stáhnout PNG" draws the chart again off screen at a fixed width (760 px, at 2× resolution), so an export has the same proportions whatever the screen it came from. Title, subtitle (with the current tab) and sources wrap onto several lines; legends and facet panels are included, and the chart text uses the embedded Inter.
+
+## Claude Code skill
+`skill/` is a Claude Code skill with the editorial rules for charts and the text around them: titles, subtitles, labels, sources, data notes, Czech typography and a consistency checklist. To use it in a site, link it into the site's skills:
+
+```sh
+mkdir -p .claude/skills && ln -s ../../lib/charta/skill .claude/skills/charta
+```
