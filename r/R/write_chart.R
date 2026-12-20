@@ -35,6 +35,9 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map",
     #'   x = c(from, to) or y = c(from, to) is a shaded span instead (line, dot, scatter), e.g. a recession
     #'   options$facet = TRUE: a toggle that splits the chart into one small chart per series (line: colour,
     #'   bar: fill), each panel with its own y axis; options$facet_scale = "shared" puts them on one axis
+    #'   options$select, options$select_default: the menu where the reader chooses which categories (countries, ...) are
+    #'   drawn. It appears by itself from 3 values up; select = FALSE turns it off, TRUE shows it for 2 values too,
+    #'   "column" lists the values of that column; select_default = c("\u010cesko", ...) are the values shown at first
     # write_chart(
     #     df = ,
     #     id = "",
@@ -69,6 +72,10 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map",
 
     needed <- map_chr(aes, ~.x$field)
     formats <- unlist(map(aes, ~.x$format))
+    # columns the selection menu can list, as the reader sees them
+    cat_aes <- keep(aes, ~.x$type %in% c("x", "colour", "fill", "label"))
+    cat_values <- unlist(map(cat_aes, ~as.character(unique(df[[.x$labeller %||% .x$field]]))))
+    select <- options[["select"]] # [[ ]]: `$` would also match select_default
     stopifnot(
               "Config references missing columns" = all(needed %in% names(df)),
               "Format must be number, year or percent" = all(formats %in% c("number", "year", "percent")),
@@ -95,7 +102,16 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map",
               "An annotation has a tab that is not in tabs" =
                   all(map_lgl(annotations, ~is.null(.x$tab) || .x$tab %in% tab_ids)),
               "A pyramid's fill has exactly two values (left and right side)" =
-                  type != "pyramid" || n_distinct(df[[keep(aes, ~.x$type == "fill")[[1]]$field]]) == 2
+                  type != "pyramid" || n_distinct(df[[keep(aes, ~.x$type == "fill")[[1]]$field]]) == 2,
+              "Maps and pyramids have no selection menu (select, select_default)" =
+                  !type %in% c("map", "pyramid") || (is.null(select) && is.null(options$select_default)),
+              "select must be TRUE, FALSE or the column of an x, colour, fill or label aesthetic" =
+                  is.null(select) || isTRUE(select) || isFALSE(select) ||
+                      (is.character(select) && length(select) == 1 && select %in% unlist(map(cat_aes, ~c(.x$field, .x$labeller)))),
+              "select_default needs the selection menu (select = FALSE turns it off)" =
+                  is.null(options$select_default) || !isFALSE(select),
+              "select_default has a value that is not in the data (check the spelling)" =
+                  all(as.character(options$select_default) %in% cat_values)
     )
     csv_name <- paste0(id, ".csv")
     write_csv(df, file.path(dir, csv_name), na = "")

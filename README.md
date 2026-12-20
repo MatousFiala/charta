@@ -3,7 +3,7 @@
 Interactive chart cards for static websites. D3+Plot chart generated based on json, with an R utility to generate it from a long dataframe. Inspired by OWID Grapher. Mainly for use in my other projects -- this is vibecoded so likely not very extendable or particularly nice.
 
 - **R** (`r/`, the package `charta`): `write_chart()` writes `chart_data/{id}.csv` with the data and `chart_data/{id}.json` with the chart specification.
-- **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, sources, and CSV and PNG download. A click on a table column header sorts by it: numbers highest first, text A–Z; a second click reverses the order, a third restores the order of the data. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
+- **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, a menu to select the categories shown, sources, and CSV and PNG download. A click on a table column header sorts by it: numbers highest first, text A–Z; a second click reverses the order, a third restores the order of the data. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
 
 The UI text and number formatting are Czech.
 
@@ -135,7 +135,7 @@ aes = list(
 | `y_log` | line | logarithmic y axis |
 | `trend` | scatter | `TRUE` adds a least-squares line with its 95 % band |
 | `x_zero`, `x_domain` | scatter | start the x axis at zero (default `FALSE`, like `y_zero`); fixed x range |
-| `y_domain` | line, bar, dot, scatter | fixed axis range, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero) |
+| `y_domain` | line, bar, dot, scatter | fixed axis range, used exactly as given, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero) |
 | `highlight` | line, bar | series drawn in colour, the rest in grey |
 | `colour_scheme` | line, bar, dot | ordered series (e.g. wage levels) in shades of one colour, light to dark in data order: any d3 scheme with one hue, e.g. `"blues"`, `"greens"`, `"purples"` |
 | `horizontal` | bar | horizontal bars (default: when there are more than 6 text categories) |
@@ -156,8 +156,20 @@ aes = list(
 | `facet` | line, bar, dot | `TRUE` adds a toggle that splits the chart into one small chart per series (by `colour` on a line or dot chart, by `fill` on a bar chart), three across; each panel is titled with its series name. Bars over categories (e.g. countries) and dot charts become horizontal bars in each panel, sorted highest first |
 | `facet_columns` | line, bar, dot | at most this many panels across (default 3) |
 | `facet_scale` | line, bar, dot | `"independent"` (default): each panel its own y axis, to show each series' trend; `"shared"`: every panel on the same axis, so sizes can be compared |
+| `select` | line, bar, dot, scatter | the selection menu (see below): `FALSE` turns it off, `TRUE` shows it for two values too, `"column"` lists the values of that aesthetic's column |
+| `select_default` | line, bar, dot, scatter | values shown at first, e.g. `c("Česko", "Německo", "EU")` (default all) |
 | `height` | all | chart height in px |
 | `annotations` | line, bar, dot, scatter | reference lines, see below |
+
+**Value axis.** The axis ends at a tick at or above the highest value (annotations included), so there is always a grid line above the data. `y_domain` overrides this.
+
+**Selection menu.** A chart with at least three categories gets a "Výběr" button with a list of checkboxes, where the reader chooses which of them are drawn. It lists the text categories of a bar or dot chart (e.g. one bar per country), else its colour series; the `colour` of a line chart; the `colour` of a scatter plot, else its `label`. The selection also applies to the facets, the table and the PNG; the CSV stays complete. With `select_default` the data can hold many countries and the chart open with a few:
+
+```r
+options = list(select_default = c("Česko", "Slovensko", "Německo", "EU"))
+```
+
+A series keeps its colour whatever is selected; those in `select_default` take the first colours of the palette. Maps, pyramids and the `colour` of a `range` chart have no menu.
 
 A `colour` or `fill` aesthetic can fix the colour of each series with `colours`, e.g. `list(type = "fill", field = "polozka", colours = list("Příjmy" = "#2F6DB5", "Výdaje" = "#eb6834"))`; series not listed take the palette colour of their position. Facet panels use the same colours.
 

@@ -126,6 +126,8 @@ The data note opens from a link next to the sources, as a tooltip, so it must re
   `show = FALSE`.
 - **Highlight the home country** with a `highlight` aesthetic (TRUE/FALSE column, e.g. `cesko`) in every
   comparison. Make it blue when the colours are free.
+- **Comparisons with many countries** open with a few: put them all in the data and set `select_default` to the ones
+  the text talks about, always including Česko. The reader adds others from the "Výběr" menu.
 - `Ostatní` always comes last (`sort_last = "Ostatní"`), also in sorted bars and facets.
 - Ordered categories (wage levels, age groups) get a one-hue `colour_scheme`, light to dark.
 - **Maps:** use one-hue gradients, with darker meaning more. Never use viridis. Use a two-sided scale

@@ -32,6 +32,26 @@
 /* facet toggle (options$facet): one small chart per series */
 .chart-facet-toggle { display: inline-flex; align-items: center; gap: 5px; }
 .chart-facet-toggle svg { fill: currentColor; }
+/* selection menu: a button and its popover of checkboxes */
+.chart-select { position: relative; }
+.chart-select[hidden], .chart-select-menu[hidden], .chart-select-head[hidden] { display: none; }
+.chart-select-button { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.chart-select-button svg { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.chart-select-menu {
+  position: absolute; top: calc(100% + 5px); left: 0; z-index: 6;
+  width: max-content; min-width: 190px; max-width: min(320px, 84vw);
+  background: var(--bg, #FBFAF7); color: var(--text-secondary, #45433E);
+  border: 1px solid var(--line, #DCD8CF); box-shadow: 0 1px 0 var(--line, #DCD8CF);
+  font-size: 12px; line-height: 1.4;
+}
+.chart-select-head { padding: 8px 10px 2px; font-weight: 600; color: var(--text-primary, #161616); }
+.chart-select-list { max-height: 260px; overflow-y: auto; padding: 4px 0; }
+.chart-select-item { display: flex; align-items: flex-start; gap: 7px; padding: 4px 10px; cursor: pointer; }
+.chart-select-item:hover { background: var(--bg-2, #F2F0EB); color: var(--text-primary, #161616); }
+.chart-select-item input { flex: none; width: 13px; height: 13px; margin: 2px 0 0; accent-color: var(--accent, #11457E); cursor: pointer; }
+.chart-select-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; border-top: 1px solid var(--line, #DCD8CF); font-size: 11.5px; }
+.chart-empty { margin: 0; padding: 36px 0; text-align: center; font-size: 12.5px; color: var(--text-muted, #6B675F); }
+
 .chart-facets { display: grid; row-gap: 22px; }
 /* the panel under the pointer on top, so its tooltip is not covered by the next panel */
 .chart-facets > svg { position: relative; }
@@ -123,6 +143,7 @@
 .chart-actions { display: flex; gap: 16px; }
 .chart-action { font: inherit; background: none; border: 0; padding: 0; color: var(--text-primary, #161616); cursor: pointer; text-decoration: underline; text-underline-offset: 2.5px; }
 .chart-action:hover { color: var(--hover, #D7141A); }
+.chart-action:disabled { color: var(--text-muted, #6B675F); cursor: default; text-decoration: none; }
 .chart-error { padding: 13px; background: var(--bg-2, #F2F0EB); border: 1px solid var(--line, #DCD8CF); color: var(--text-secondary, #45433E); font-size: 12px; }
 
 @media (max-width: 560px) {

@@ -77,36 +77,82 @@ const withUnit = (a) => (unitOf(a) && (a.unit || !String(a.label).includes("%"))
 // Columns no aesthetic describes are shown as they are
 const raw = (v) => (v == null || v === "" ? "–" : v instanceof Date ? date(v) : String(v));
 
-// Ticks of a horizontal value axis, labels side by side: as many as fit `avail` px (a count would only be a
-// hint, and d3 may return more ticks than that)
-function fitTicks(a, values, o, avail, zero = true) {
-  if (o.y_log) return Math.max(2, Math.floor(avail / (axisMargin(a, values, o) + 10)));
-  let [lo, hi] = o.y_domain ?? d3.extent(values);
-  if (lo == null) return 2;
-  if (!o.y_domain && zero) [lo, hi] = [Math.min(0, lo), Math.max(0, hi)];
+// ---------- value axes ----------
+// Every value axis ends at a tick at or above the highest value, so there is always a grid line above the data.
+// The ticks are passed to Plot as an array: the axis and the grid then use the very ticks the domain was made from.
+const measure = document.createElement("canvas").getContext("2d");
+
+// `hi` raised to the next tick of about `count` ticks from `lo` (like d3's nice(), but the lower end stays)
+function raiseTop(lo, hi, count) {
+  // rounded shares can add up to 1.0001: an excess too small to see (under half a pixel) does not need another tick
+  const slack = (hi - lo) * 5e-4;
+  for (let i = 0, last; i < 10; i++) {
+    const step = d3.tickIncrement(lo, hi, count); // a negative step means 1 / -step
+    if (!step || !Number.isFinite(step) || step === last) break;
+    hi = step > 0 ? Math.ceil((hi - slack) / step) * step : Math.ceil((hi - slack) * -step) / -step;
+    last = step;
+  }
+  return hi;
+}
+
+// Range of the axis before rounding; null when there are no values
+function valueRange(values, o, zero) {
+  const [lo, hi] = o.y_domain ?? d3.extent(values);
+  if (lo == null) return null;
+  return o.y_domain || !zero ? [lo, hi] : [Math.min(0, lo), Math.max(0, hi)];
+}
+
+// {domain, ticks} of a vertical value axis with about `count` ticks. options.y_domain is kept as it is
+function valueScale(a, values, o, { zero = true, log = false, count = tickCount(o) } = {}) {
+  const range = valueRange(values, o, zero && !log);
+  if (!range) return {};
+  let [lo, hi] = range;
+  if (log && lo > 0) {
+    // 1, 2 and 5 × 10^k, fewer (1 and 3, then 1) when there would be too many
+    for (const steps of [[1, 2, 5], [1, 3], [1]]) {
+      const all = d3.range(Math.floor(Math.log10(lo)), Math.ceil(Math.log10(hi)) + 1).flatMap((k) => steps.map((m) => +`${m}e${k}`));
+      const top = o.y_domain ? hi : all.find((t) => t >= hi);
+      const ticks = all.filter((t) => t >= lo && t <= top);
+      if (ticks.length < 2) break; // a narrow range: ticks as on a linear axis
+      if (ticks.length <= count || steps.length === 1) return { domain: [lo, top], ticks };
+    }
+  }
+  if (!o.y_domain) hi = raiseTop(lo, hi, count);
+  return { domain: [lo, hi], ticks: d3.ticks(lo, hi, count) };
+}
+// one tick per 35 px of a plot `height` px high (Plot's own density)
+const tickCount = (o, height = o.height ?? 400, marginBottom = 30) => Math.max(2, (height - 32 - marginBottom) / 35);
+
+// {domain, ticks, right} of a horizontal value axis, labels side by side: as many ticks as fit `avail` px (a count
+// would only be a hint, and d3 may return more ticks than that). right = margin that holds half of the last label.
+// raise = false only picks the ticks and leaves the range alone
+function fitScale(a, values, o, avail, { zero = true, raise = true } = {}) {
+  const range = valueRange(values, o, zero);
+  if (!range) return { ticks: 2, right: 20 };
+  const [lo, hi] = range;
   measure.font = `13px ${FONT}`;
+  const textWidth = (t) => measure.measureText(tickOf(a)(t)).width;
+  const at = (n) => {
+    const top = raise && !o.y_domain ? raiseTop(lo, hi, n) : hi;
+    const ticks = d3.ticks(lo, top, n);
+    return { domain: [lo, top], ticks, right: Math.max(20, Math.ceil(textWidth(ticks.at(-1) ?? top) / 2) + 4) };
+  };
   // at least two ticks: a count of 1 can step past the end of the data (0–716 → step 1000) and leave only 0,
   // i.e. no labels and no grid at all
   let fallback = null;
   for (let n = Math.max(2, Math.floor(avail / 60)); n >= 1; n--) {
-    const ticks = d3.ticks(lo, hi, n);
-    if (ticks.length < 2) continue;
-    fallback = ticks;
-    const widest = d3.max(ticks, (t) => measure.measureText(tickOf(a)(t)).width) ?? 0;
-    if (ticks.length * (widest + 16) <= avail) return ticks;
+    const scale = at(n);
+    if (scale.ticks.length < 2) continue;
+    fallback = scale;
+    if (scale.ticks.length * (d3.max(scale.ticks, textWidth) + 16) <= avail) return scale;
   }
-  return fallback ?? d3.ticks(lo, hi, 2);
+  return fallback ?? at(2);
 }
 
 // Left margin that fits the widest tick label of a value axis
-const measure = document.createElement("canvas").getContext("2d");
-function axisMargin(a, values, o, zero = true) {
-  let [lo, hi] = o.y_domain ?? d3.extent(values);
-  if (lo == null) return 48;
-  if (!o.y_domain && !o.y_log && zero) [lo, hi] = [Math.min(0, lo), Math.max(0, hi)];
-  const ticks = (o.y_log ? d3.scaleLog() : d3.scaleLinear()).domain([lo, hi]).nice().ticks();
+function axisMargin(a, ticks) {
   measure.font = `13px ${FONT}`;
-  return Math.ceil(d3.max(ticks, (t) => measure.measureText(tickOf(a)(t)).width) ?? 34) + 14;
+  return Math.ceil(d3.max(ticks ?? [], (t) => measure.measureText(tickOf(a)(t)).width) ?? 34) + 14;
 }
 
 // ---------- small DOM helper ----------
@@ -175,18 +221,37 @@ function tipText(aes) {
 const isOn = (v) => v === true || v === 1 || /^(true|1)$/i.test(String(v));
 const highlighter = (A) => (A.highlight ? (d) => isOn(d?.[A.highlight.field]) : null);
 
-// Colour scale for a categorical column, with optional highlighting. `hi` (line charts): series whose rows are
-// all highlighted come first, so they get the first palette colour
-function colourScale(data, a, o, hi) {
+// The values of a categorical column in the order they take their colours: as in the data, but the values shown by
+// default (options.select_default) come first, so that a few countries out of many get the first palette colours;
+// not with a colour_scheme, whose shades follow the order of the data. `hi` (line charts): series whose rows are
+// all highlighted come before everything else
+function seriesOrder(all, a, o, hi) {
   const field = label(a);
-  let all = [...new Set(data.map((d) => d[field]))];
-  if (hi) {
-    const whole = (v) => data.every((d) => d[field] !== v || hi(d));
-    all = [...all.filter(whole), ...all.filter((v) => !whole(v))];
+  let values = [...new Set(all.map((d) => d[field]))];
+  const front = (test) => { values = [...values.filter(test), ...values.filter((v) => !test(v))]; };
+  if (o.select_default != null && !o.colour_scheme) {
+    const first = new Set([o.select_default].flat().map(String));
+    front((v) => first.has(String(v)));
   }
-  const domain = o.highlight ? all.filter((v) => [o.highlight].flat().includes(v)) : all;
-  const range = a.colours ? domain.map((v, i) => seriesColour(a, v, i)) : gradient(o, domain.length) ?? PALETTE;
-  return { domain, range, unknown: MUTED, legend: all.length > 1 && shown(a) };
+  if (hi) {
+    const partly = new Set(all.filter((d) => !hi(d)).map((d) => d[field]));
+    front((v) => !partly.has(v));
+  }
+  return values;
+}
+
+// Whether a value of the column is chosen in the selection menu (o.picked, set by renderChart)
+const isPicked = (a, o, v) => o.picked?.field !== label(a) || v == null || o.picked.values.has(v);
+
+// Colour scale for a categorical column, with optional highlighting. `all` = the whole dataset: a series keeps its
+// colour whatever is selected, and the legend lists the selected ones
+function colourScale(all, a, o, hi) {
+  const values = seriesOrder(all, a, o, hi);
+  const domain = o.highlight ? values.filter((v) => [o.highlight].flat().includes(v)) : values;
+  const shades = a.colours ? null : gradient(o, domain.length);
+  const colours = new Map(domain.map((v, i) => [v, shades ? shades[i] : seriesColour(a, v, i)]));
+  const picked = domain.filter((v) => isPicked(a, o, v));
+  return { domain: picked, range: picked.map((v) => colours.get(v)), unknown: MUTED, legend: values.length > 1 && shown(a) };
 }
 
 // fixed colours of a colour/fill aesthetic (colours = list(Příjmy = "#2F6DB5", …)), else the palette in order
@@ -320,9 +385,10 @@ function lineChart(spec, data, A, o, width, all) {
     data = d3.sort(data, (d) => hl.includes(d[colour]));
   }
 
+  const { domain, ticks } = valueScale(A.y, [...data.map((d) => d[y]), ...annotationValues(o)], o, { zero, log: o.y_log });
   return Plot.plot({
     ...base(o, width),
-    marginLeft: axisMargin(A.y, [...data.map((d) => d[y]), ...annotationValues(o)], o, zero),
+    marginLeft: axisMargin(A.y, ticks),
     x: {
       label: years || !shown(A.x) ? null : axisLabel(A.x), tickFormat: tickOf(A.x),
       // whole years only, however short the chosen range is
@@ -330,9 +396,7 @@ function lineChart(spec, data, A, o, width, all) {
     },
     y: {
       label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y),
-      type: o.y_log ? "log" : undefined,
-      zero: o.y_log ? undefined : o.y_zero ?? true,
-      domain: o.y_domain,
+      type: o.y_log ? "log" : undefined, domain, ticks,
     },
     color: colour ? colourScale(all, A.colour, o, hi) : undefined,
     marks: [
@@ -362,10 +426,12 @@ function barChart(spec, data, A, o, width, all) {
   const fill = fillA ? label(fillA) : hi ? (d) => (hi(d) ? PALETTE[0] : MUTED) : PALETTE[0];
   const cats = [...new Set(data.map((d) => d[cat]))];
   const textual = typeof cats[0] === "string";
-  // text categories lie down when there are many, or when their labels would not fit side by side under the bars
+  // text categories lie down when there are many, or when their labels would not fit side by side under the bars;
+  // judged on all of them, so that the bars do not turn round while the reader selects some
+  const allCats = [...new Set(all.map((d) => d[cat]))];
   measure.font = `13px ${FONT}`;
-  const crowded = textual && d3.max(cats, (c) => measure.measureText(fmt(A.x, c, { tick: true })).width) > width / cats.length - 12;
-  const horizontal = o.horizontal ?? (textual && (cats.length > 6 || crowded));
+  const crowded = textual && d3.max(allCats, (c) => measure.measureText(fmt(A.x, c, { tick: true })).width) > width / allCats.length - 12;
+  const horizontal = o.horizontal ?? (textual && (allCats.length > 6 || crowded));
   const grouped = fillA && o.stack === false;
 
   let domain = cats;
@@ -378,12 +444,13 @@ function barChart(spec, data, A, o, width, all) {
     label: null, domain,
     tickFormat: (d, i) => (textual || horizontal || i % every === 0 ? fmt(A.x, d, { tick: true }) : ""),
   };
-  const valScale = { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: o.y_domain };
-  // stacked bars reach the sum of their category
-  const tops = grouped ? data.map((d) => d[y]) : d3.rollups(data, (v) => d3.sum(v, (d) => d[y]), (d) => d[cat]).map((r) => r[1]);
+  // stacked bars reach the sum of the positive parts of their category, and down to that of the negative ones
+  const tops = grouped ? data.map((d) => d[y])
+    : d3.rollups(data, (v) => [d3.sum(v, (d) => Math.max(0, d[y])), d3.sum(v, (d) => Math.min(0, d[y]))], (d) => d[cat]).flatMap((r) => r[1]);
   tops.push(...annotationValues(o));
   const longest = d3.max(cats, (c) => String(c).length);
   const left = horizontal ? Math.min(250, longest * 7.5 + 12) : null;
+  const { domain: valDomain, ticks, right } = horizontal ? fitScale(A.y, tops, o, width - left) : valueScale(A.y, tops, o);
   const title = tipText(spec.aes);
   const mark = horizontal ? Plot.barX : Plot.barY;
   const [catCh, valCh, facetCh] = horizontal ? ["y", "x", "fy"] : ["x", "y", "fx"];
@@ -391,12 +458,12 @@ function barChart(spec, data, A, o, width, all) {
   const plot = Plot.plot({
     ...base(o, width),
     height: o.height ?? (horizontal ? domain.length * (grouped ? 44 : 26) + 50 : undefined),
-    marginLeft: left ?? axisMargin(A.y, tops, o),
+    marginLeft: left ?? axisMargin(A.y, ticks),
+    marginRight: right,
     marginBottom: horizontal ? 48 : undefined,
     [catCh]: grouped ? { axis: null } : catScale,
     [facetCh]: grouped ? catScale : undefined,
-    // under horizontal bars the tick labels sit side by side: only as many as fit
-    [valCh]: horizontal ? { ...valScale, ticks: fitTicks(A.y, tops, o, width - left) } : valScale,
+    [valCh]: { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: valDomain, ticks },
     color: fillA ? colourScale(all, fillA, o) : undefined,
     marks: [
       mark(data, {
@@ -439,19 +506,21 @@ function rangeChart(spec, data, A, o, width) {
     return { lo: at(from), mid: at(mid), hi: at(to), on: hi ? v.some(hi) : true, tip };
   }, (d) => d[cat]).map(([c, r]) => ({ c, ...r })).filter((r) => r.lo != null && r.hi != null);
   const stroke = (r) => (r.on ? PALETTE[0] : "#9b9993"); // darker than MUTED: thin lines in light grey are hard to see
-  const values = [...rows.flatMap((r) => [r.lo, r.hi]), ...annotationValues(o)];
-  const valAxis = { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: o.y_domain, zero: o.y_zero ?? false };
+  const values = [...rows.flatMap((r) => [r.lo, r.mid, r.hi]), ...annotationValues(o)];
+  const valAxis = { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y) };
+  const zero = o.y_zero ?? false;
   const key = h("div", { class: "chart-legend" },
     `${A.colour.label}: čára ${fmt(A.colour, from)} až ${fmt(A.colour, to)}, bod ${fmt(A.colour, mid)}`);
   let plot;
   if (vertical) {
     const cap = 0.3; // half-width of the end caps, in years
     const [x0, x1] = d3.extent(rows, (r) => r.c);
+    const { domain, ticks } = valueScale(A.y, values, o, { zero });
     plot = Plot.plot({
       ...base(o, width),
-      marginLeft: axisMargin(A.y, values, o, false),
+      marginLeft: axisMargin(A.y, ticks),
       x: { label: null, tickFormat: tickOf(A.x), ticks: Math.max(2, Math.min(x1 - x0, Math.floor(width / 70))) },
-      y: valAxis,
+      y: { ...valAxis, domain, ticks },
       marks: [
         ...annotationMarks(o, { xRange: [x0, x1], layer: "under" }),
         ...annotationMarks(o, { xRange: [x0, x1], xValue: (v) => (v >= x0 && v <= x1 ? v : null) }),
@@ -464,13 +533,15 @@ function rangeChart(spec, data, A, o, width) {
     });
   } else {
     const left = Math.min(250, d3.max(cats, (c) => String(c).length) * 7.5 + 12);
+    const { domain, ticks, right } = fitScale(A.y, values, o, width - left, { zero });
     plot = Plot.plot({
       ...base(o, width),
       height: o.height ?? cats.length * 26 + 50,
       marginLeft: left,
+      marginRight: right,
       marginBottom: 48,
       y: { label: null, domain: cats, tickFormat: (d) => fmt(A.x, d, { tick: true }) },
-      x: { ...valAxis, ticks: fitTicks(A.y, values, o, width - left, o.y_zero ?? false) },
+      x: { ...valAxis, domain, ticks },
       marks: [
         ...annotationMarks(o, { ch: { x: "y", y: "x" }, spans: false, xValue: (v) => cats.find((c) => String(c) === String(v)) ?? null }),
         Plot.ruleY(rows, { y: "c", x1: "lo", x2: "hi", stroke, strokeWidth: 2 }),
@@ -494,8 +565,8 @@ function dotChart(spec, data, A, o, width, all) {
   if (o.range && colour) return rangeChart(spec, data, A, o, width);
   let cats = [...new Set(data.map((d) => d[cat]))];
   // options.sort_by = a colour series: rows ordered by its value (lowest first, or highest with sort = "desc"), in each tab
-  if (o.sort_by != null && colour) {
-    const v = new Map(data.filter((d) => String(d[colour]) === String(o.sort_by)).map((d) => [d[cat], d[y]]));
+  if (o.sort_by != null && colour) { // (`all`: that series may be deselected)
+    const v = new Map(all.filter((d) => String(d[colour]) === String(o.sort_by)).map((d) => [d[cat], d[y]]));
     cats = d3.sort(cats, (c) => (o.sort === "desc" ? -v.get(c) : v.get(c)));
   }
   cats = sortLast(cats, o);
@@ -504,16 +575,16 @@ function dotChart(spec, data, A, o, width, all) {
   const rows = d3.rollups(data, (v) => d3.extent(v, (d) => d[y]), (d) => d[cat]).map(([c, [lo, hi]]) => ({ c, lo, hi }));
   const fill = colour ?? (hi ? (d) => (hi(d) ? PALETTE[0] : MUTED) : PALETTE[0]);
 
+  const { domain, ticks, right } = fitScale(A.y, values, o, width - left, { zero: o.y_zero ?? false });
   const plot = Plot.plot({
     ...base(o, width),
     height: o.height ?? cats.length * 26 + 50,
     marginLeft: left,
+    marginRight: right,
     marginBottom: 48,
     y: { label: null, domain: cats, tickFormat: (d) => fmt(A.x, d, { tick: true }) },
     x: {
-      label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: o.y_domain,
-      zero: o.y_zero ?? false,
-      ticks: fitTicks(A.y, values, o, width - left, o.y_zero ?? false),
+      label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain, ticks,
     },
     color: colour ? colourScale(all, A.colour, o) : undefined,
     marks: [
@@ -538,20 +609,21 @@ function scatterChart(spec, data, A, o, width, all) {
   const fill = colour ?? (hi ? (d) => (hi(d) ? PALETTE[0] : MUTED) : PALETTE[0]);
   if (hi) data = d3.sort(data, hi); // highlighted points last, on top
   const xs = data.map((d) => d[x]), ys = [...data.map((d) => d[y]), ...annotationValues(o)];
-  const left = axisMargin(A.y, ys, { y_domain: o.y_domain }, o.y_zero ?? false);
+  const height = o.height ?? Math.round(Math.min(520, Math.max(320, width * 0.62)));
+  const { domain, ticks } = valueScale(A.y, ys, o, { zero: o.y_zero ?? false, count: tickCount(o, height, 44) });
+  const left = axisMargin(A.y, ticks);
   return Plot.plot({
     ...base(o, width),
-    height: o.height ?? Math.round(Math.min(520, Math.max(320, width * 0.62))),
+    height,
     marginLeft: left,
     marginBottom: 44,
     x: {
       label: shown(A.x) ? axisLabel(A.x) : null, labelAnchor: "center", labelOffset: 38, grid: true,
       tickFormat: tickOf(A.x), domain: o.x_domain, zero: o.x_zero ?? false,
-      ticks: fitTicks(A.x, xs, { y_domain: o.x_domain }, width - left - 20, o.x_zero ?? false),
+      ticks: fitScale(A.x, xs, { y_domain: o.x_domain }, width - left - 20, { zero: o.x_zero ?? false, raise: false }).ticks,
     },
     y: {
-      label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y),
-      domain: o.y_domain, zero: o.y_zero ?? false,
+      label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain, ticks,
     },
     color: colour ? colourScale(all, A.colour, o) : undefined,
     marks: [
@@ -645,7 +717,7 @@ async function mapChart(spec, data, A, o, width) {
   if (!shown(A.fill)) return plot;
 
   // Colour legend, drawn separately so that it is wide enough and has only as many ticks as fit
-  const tickWidth = axisMargin(A.fill, data.map((d) => d[A.fill.field]), o, false);
+  const tickWidth = axisMargin(A.fill, d3.scaleLinear(d3.extent(data, (d) => d[A.fill.field])).nice().ticks());
   const legendWidth = Math.min(width, 360);
   const fit = Math.max(2, Math.floor((legendWidth - 40) / (tickWidth + 12)));
   const legend = plot.legend("color", {
@@ -730,6 +802,23 @@ const TYPES = { line: lineChart, bar: barChart, dot: dotChart, scatter: scatterC
 // (it is there to show each series' trend); options.facet_scale = "shared" puts every panel on the same scale,
 // so sizes can be compared. Each panel's title gives the series and its latest value.
 const facetAes = (spec, A) => (spec.type === "bar" ? A.fill ?? A.colour : spec.type === "line" || spec.type === "dot" ? A.colour : null);
+
+// ---------- selection menu ----------
+// The aesthetic whose values the reader can choose: the text categories of a bar or dot chart, else its colour series;
+// the colours of a line chart; the colours (else the named points) of a scatter plot. options.select = "column" names
+// another one, FALSE turns the menu off. Maps, pyramids and the three series of options.range have none.
+function selectAes(type, A, o, data) {
+  if (o.select === false || type === "map" || type === "pyramid") return null;
+  const fill = A.fill ?? A.colour;
+  const isText = (a) => a && typeof data.find((d) => d[label(a)] != null)?.[label(a)] === "string";
+  const a = typeof o.select === "string"
+    ? Object.values(A).find((a) => a.type !== "highlight" && (a.field === o.select || label(a) === o.select))
+    : type === "bar" || type === "dot" ? (isText(A.x) ? A.x : fill)
+      : type === "scatter" ? A.colour ?? A.label : A.colour;
+  return a && !(o.range && type === "dot" && a === A.colour) ? a : null;
+}
+const distinct = (data, field) => [...new Set(data.map((d) => d[field]))].filter((v) => v != null);
+
 // A one-hue scheme ("reds", "blues"…) starts almost white, which vanishes into the page: on maps it starts at a
 // visible tint instead (the palest 20 % of the scheme is skipped)
 const ONE_HUE = ["blues", "greens", "greys", "oranges", "purples", "reds"];
@@ -748,7 +837,9 @@ function clip(text, max) {
 
 function facetChart(spec, data, A, o, width, all) {
   const by = facetAes(spec, A), key = label(by), x = A.x.field, y = A.y.field;
-  const series = [...new Set(all.map((d) => d[key]))]; // order and colours of the whole dataset
+  const order = seriesOrder(all, by, o); // order and colours of the whole dataset
+  const colours = new Map(order.map((s, i) => [s, seriesColour(by, s, i)]));
+  const series = order.filter((s) => isPicked(by, o, s));
   const n = series.length;
   const cols = Math.min(n, o.facet_columns ?? 3, width >= 720 && n !== 4 ? 3 : 2), gap = 24;
   const pw = Math.floor((width - gap * (cols - 1)) / cols);
@@ -761,28 +852,28 @@ function facetChart(spec, data, A, o, width, all) {
   // categories instead of years (e.g. countries): each panel is a horizontal bar chart, sorted highest first
   const textual = typeof xs[0] === "string";
   // a dot chart (one row per category) always splits into horizontal bar panels
-  const horizontal = spec.type === "dot" || (spec.type === "bar" && (o.horizontal ?? (textual && xs.length > 6)));
+  const horizontal = spec.type === "dot" || (spec.type === "bar" && (o.horizontal ?? (textual && new Set(all.map((d) => d[x])).size > 6)));
   if (horizontal) {
     measure.font = `13px ${FONT}`;
     // row labels get up to half a panel; longer ones are shortened with "…"
     const labelW = Math.min(Math.max(160, Math.floor(pw / 2)), Math.ceil(d3.max(xs, (c) => measure.measureText(String(c)).width)) + 12);
     const rowLabel = (c) => { measure.font = `13px ${FONT}`; return clip(String(c), labelW - 12); };
-    const panels = series.map((s, i) => {
+    const panels = series.map((s) => {
       const rows = data.filter((d) => d[key] === s);
-      const colour = seriesColour(by, s, i);
+      const colour = colours.get(s);
       measure.font = `600 13.5px ${FONT}`;
       const head = clip(String(s), pw - 4);
       const dom = shared ?? extent(rows);
+      const { domain, ticks, right } = fitScale(A.y, dom, {}, pw - labelW);
       const order = sortLast(d3.sort(rows, (d) => -d[y]).map((d) => d[x]), o);
       const panel = Plot.plot({
         ...base(o, pw),
         height: order.length * 18 + 62,
         marginTop: 32,
         marginLeft: labelW,
-        marginRight: 30, // room for half of the last tick label
+        marginRight: Math.max(30, right), // room for half of the last tick label
         // ticks with the unit ("200 mld. Kč"): only as many as fit side by side
-        x: { label: null, grid: true, tickFormat: tickOf(A.y), domain: dom, nice: true,
-          ticks: fitTicks(A.y, dom, { ...o, y_domain: dom }, pw - labelW) },
+        x: { label: null, grid: true, tickFormat: tickOf(A.y), domain, ticks },
         y: { label: null, domain: order, tickSize: 0, tickFormat: rowLabel },
         marks: [
           Plot.barX(rows, { y: x, x: y, fill: colour, title, tip: true }),
@@ -795,18 +886,19 @@ function facetChart(spec, data, A, o, width, all) {
     });
     return h("div", { class: "chart-facets", style: `grid-template-columns: repeat(${cols}, ${pw}px); column-gap: ${gap}px` }, panels);
   }
-  const panels = series.map((s, i) => {
+  const panels = series.map((s) => {
     const rows = data.filter((d) => d[key] === s);
     const last = rows.length ? rows.reduce((a, b) => (b[x] > a[x] ? b : a)) : null;
     measure.font = `600 13.5px ${FONT}`;
     const head = clip(String(s), pw - 4); // the series name only (its latest value is in the tooltip)
-    const colour = seriesColour(by, s, i);
+    const colour = colours.get(s);
     const dom = shared ?? extent(rows);
     // ticks with the unit; the left margin below fits the widest one
     const yTick = tickOf(A.y);
-    const yScale = { label: null, grid: true, tickFormat: yTick, domain: dom, nice: true, ticks: 3 };
+    const { domain, ticks } = valueScale(A.y, dom, {}, { count: 3 });
+    const yScale = { label: null, grid: true, tickFormat: yTick, domain, ticks };
     measure.font = `13px ${FONT}`; // the chart font size; + tick (6 px), its padding and a little room
-    const left = Math.ceil(d3.max(d3.scaleLinear(dom).nice(3).ticks(3), (t) => measure.measureText(yTick(t)).width)) + 24;
+    const left = Math.ceil(d3.max(ticks, (t) => measure.measureText(yTick(t)).width)) + 24;
     // labels that fit side by side: years need about 42 px, longer category labels their own width
     const widest = d3.max(xs, (c) => measure.measureText(fmt(A.x, c, { tick: true })).width) ?? 0;
     const every = Math.ceil(xs.length / Math.max(2, Math.floor((pw - left) / Math.max(42, widest + 12))));
@@ -976,6 +1068,59 @@ function frameSlider(values, start, onChange) {
   input.addEventListener("input", () => sync(true));
   sync(false);
   return h("div", { class: "chart-timeline" }, track, text);
+}
+
+// Button with a popover of checkboxes; onChange(values) gets the values ticked. show({a, values, chosen, defaults})
+// fills it (null hides it: a tab without categories)
+function selectMenu(id, onChange) {
+  const text = h("span"), head = h("div", { class: "chart-select-head" });
+  const list = h("div", { class: "chart-select-list" }), actions = h("div", { class: "chart-select-actions" });
+  const menu = h("div", { class: "chart-select-menu", id, role: "group", hidden: true }, head, list, actions);
+  const button = h("button", {
+    class: "chart-tab chart-select-button", type: "button", "aria-expanded": "false", "aria-controls": id, title: "Vybrat zobrazené položky",
+    onclick: () => toggle(menu.hidden),
+  });
+  button.innerHTML = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5l1.5 1.5L5 2M1 10l1.5 1.5L5 8.5M7.5 3.5H13M7.5 10H13"/></svg>';
+  button.append(text);
+  const outside = (e) => { if (!node.contains(e.target)) toggle(false); };
+  const node = h("div", {
+    class: "chart-select",
+    onkeydown: (e) => { if (e.key === "Escape" && !menu.hidden) { toggle(false); button.focus(); } },
+    onfocusout: (e) => { if (e.relatedTarget && !node.contains(e.relatedTarget)) toggle(false); },
+  }, h("div", { class: "chart-tabs" }, button), menu);
+  function toggle(open) {
+    menu.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    document[open ? "addEventListener" : "removeEventListener"]("pointerdown", outside);
+    if (!open) return;
+    menu.style.left = "0"; // under the button, moved left as far as needed to stay inside the card
+    const card = node.closest(".chart-card").getBoundingClientRect(), box = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(card.left - box.left, Math.min(0, card.right - box.right))}px`;
+  }
+  let values = null, boxes = [];
+  const show = (p) => {
+    node.hidden = !p;
+    if (!p) { values = null; return toggle(false); }
+    const all = p.chosen.length === p.values.length;
+    text.textContent = all ? "Výběr" : `Výběr ${p.chosen.length}/${p.values.length}`;
+    const same = values?.length === p.values.length && values.every((v, i) => v === p.values[i]);
+    if (!same) { // other values (first time, or another tab); otherwise the checkboxes stay, and with them the focus
+      values = p.values;
+      boxes = values.map(() => h("input", { type: "checkbox", onchange: () => onChange(values.filter((_, i) => boxes[i].checked)) }));
+      list.replaceChildren(...values.map((v, i) => h("label", { class: "chart-select-item" }, boxes[i], h("span", {}, fmt(p.a, v)))));
+      const action = (name, pickValues) => h("button", { type: "button", class: "chart-action", onclick: () => onChange(pickValues()) }, name);
+      actions.replaceChildren(...[
+        action("Vybrat vše", () => values),
+        action("Zrušit vše", () => []),
+        p.defaults && action("Výchozí výběr", () => values.filter((v) => p.defaults.has(v))),
+      ].filter(Boolean));
+    }
+    head.textContent = p.a.label;
+    head.hidden = !p.a.label;
+    menu.setAttribute("aria-label", p.a.label || "Zobrazené položky");
+    boxes.forEach((b, i) => { b.checked = p.chosen.includes(values[i]); });
+  };
+  return { node, show };
 }
 
 // PNG = title, subtitle, legends, chart and source, with the site's mark in the top right corner (the version for
@@ -1164,18 +1309,49 @@ export async function renderChart(el, id = el.dataset.chart) {
     const frames = ff ? d3.sort(new Set(data.map((d) => d[ff]))) : [];
     const kind = A.linetype && label(A.linetype);
     const start = o.frame ?? (kind ? d3.max(data.filter((d) => d[kind] === data[0][kind]), (d) => d[ff]) : frames.at(-1));
-    let shown = ff ? subset((d) => d[ff] === start) : data, stale = false;
+    // `shown` = the rows left by the slider (`within`) and by the selection menu
+    let within = ff ? (d) => d[ff] === start : () => true;
+    let shown, stale = false;
+
+    // Selection menu: `picks` keeps the chosen values of each column (tabs can have their own), `pick` is the menu
+    // of the current tab, {a, field, values}, or null when it has none
+    const tabType = () => tabList.find((t) => t.id === tab)?.type ?? spec.type;
+    const tabRows = (rows) => (tabList.length && A.y ? rows.filter((d) => d[A.y.field] != null) : rows);
+    const picks = new Map();
+    let pick = null;
+    const defaults = (field) => {
+      const values = distinct(data, field), first = new Set([o.select_default ?? []].flat().map(String));
+      const chosen = values.filter((v) => first.has(String(v)));
+      return new Set(chosen.length ? chosen : values);
+    };
+    const setPick = () => {
+      const a = selectAes(tabType(), A, o, tabRows(data));
+      const field = a && label(a), values = a ? distinct(tabRows(data), field) : [];
+      pick = values.length >= (o.select != null || o.select_default != null ? 2 : 3) ? { a, field, values } : null;
+      if (pick && !picks.has(field)) picks.set(field, defaults(field));
+    };
+    const select = () => {
+      const chosen = pick && picks.get(pick.field);
+      // rows without a value in the column belong to other tabs: they stay in the table
+      shown = subset((d) => within(d) && (!pick || d[pick.field] == null || chosen.has(d[pick.field])));
+    };
+    setPick();
+    select();
     const table = h("div", { class: "chart-table-wrap", hidden: true }, dataTable(spec, shown));
+    const refresh = () => {
+      select();
+      stale = true;
+      table.replaceChildren(dataTable(spec, shown));
+      draw();
+    };
 
     // Year slider: any line or bar chart whose x is a year (options.timeline = false turns it off)
     const xf = A.x?.field; // tabs share the x column
     const years = (spec.type === "line" || spec.type === "bar") && A.x?.format === "year" && o.timeline !== false
       ? d3.sort(new Set(data.map((d) => d[xf]).filter(Number.isFinite))) : [];
     const update = (keep) => {
-      shown = subset(keep);
-      stale = true;
-      table.replaceChildren(dataTable(spec, shown));
-      draw();
+      within = keep;
+      refresh();
     };
     const slider = ff
       ? frames.length > 1 && frameSlider(frames, start, (v) => update((d) => d[ff] === v))
@@ -1193,6 +1369,19 @@ export async function renderChart(el, id = el.dataset.chart) {
     });
     if (facetButton) facetButton.innerHTML = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="5" height="5" rx="1"/><rect x="8" y="1" width="5" height="5" rx="1"/><rect x="1" y="8" width="5" height="5" rx="1"/><rect x="8" y="8" width="5" height="5" rx="1"/></svg><span>Rozdělit</span>';
     const facetWrap = facetButton && h("div", { class: "chart-tabs" }, facetButton);
+    const picker = selectMenu(`chart-select-${id}`, (values) => {
+      const other = [...picks.get(pick.field)].filter((v) => !pick.values.includes(v)); // values of other tabs only
+      picks.set(pick.field, new Set([...other, ...values]));
+      showPick();
+      refresh();
+    });
+    const png = h("button", { class: "chart-action", type: "button", onclick: () => downloadPng(pngSpec(), nodesAt, el) }, "Stáhnout PNG");
+    const showPick = () => {
+      const chosen = pick && pick.values.filter((v) => picks.get(pick.field).has(v));
+      png.disabled = chosen?.length === 0;
+      picker.show(pick && { ...pick, chosen, defaults: o.select_default != null ? defaults(pick.field) : null });
+    };
+    showPick();
     const tabs = ["Graf", "Tabulka"].map((name, i) =>
       h("button", {
         class: "chart-tab", type: "button", "aria-pressed": String(i === 0),
@@ -1210,8 +1399,9 @@ export async function renderChart(el, id = el.dataset.chart) {
         onclick: (e) => {
           for (const b of switcher.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
           setTab(t.id);
-          stale = true;
-          draw();
+          setPick();
+          showPick();
+          refresh();
         },
       }, plain(t.label))));
     // the PNG shows the tab on screen, named after the subtitle
@@ -1224,7 +1414,7 @@ export async function renderChart(el, id = el.dataset.chart) {
         h("div", {},
           h("h3", { class: "chart-title" }, rich(spec.title)),
           spec.subtitle ? h("p", { class: "chart-subtitle" }, rich(spec.subtitle)) : null),
-        h("div", { class: "chart-controls" }, facetWrap || null, h("div", { class: "chart-tabs" }, tabs))),
+        h("div", { class: "chart-controls" }, facetWrap || null, picker.node, h("div", { class: "chart-tabs" }, tabs))),
       switcher,
       body,
       table,
@@ -1233,7 +1423,7 @@ export async function renderChart(el, id = el.dataset.chart) {
         sourceLine(spec),
         h("div", { class: "chart-actions" },
           h("a", { class: "chart-action", href: csvUrl, download: `${id}.csv` }, "Stáhnout data (CSV)"),
-          h("button", { class: "chart-action", type: "button", onclick: () => downloadPng(pngSpec(), nodesAt, el) }, "Stáhnout PNG"))),
+          png)),
     ].filter(Boolean));
 
     let drawn = 0;
@@ -1246,14 +1436,17 @@ export async function renderChart(el, id = el.dataset.chart) {
     }
     async function nodesAt(width) { // the chart (with its legends) as drawn at `width`
       // tabs of a line or bar chart: only the rows that have this tab's y (a tab may use its own rows)
-      const has = tabList.length && A.y ? (d) => d[A.y.field] != null : null;
+      const rows = tabRows(shown), all = tabRows(data);
+      if (pick && !pick.values.some((v) => picks.get(pick.field).has(v))) return [h("p", { class: "chart-empty" }, "Vyberte alespoň jednu položku.")];
+      if (pick && !rows.length) return [h("p", { class: "chart-empty" }, "Pro tento výběr nejsou žádná data.")];
       // a tab may draw as another chart type (tabs = list(list(id, label, type = "bar")))
-      const type = tabList.find((t) => t.id === tab)?.type ?? spec.type;
+      const type = tabType();
       const tspec = { ...spec, type, aes };
       const chart = faceted && facetAes(tspec, A) ? facetChart : TYPES[type];
+      const ot = { ...o, picked: pick && { field: pick.field, values: picks.get(pick.field) } };
       // annotations with a `tab` are drawn in that tab only
-      const ot = o.annotations ? { ...o, annotations: o.annotations.filter((a) => a.tab == null || a.tab === tab) } : o;
-      const plot = await chart(tspec, has ? shown.filter(has) : shown, A, ot, width, has ? data.filter(has) : data);
+      if (o.annotations) ot.annotations = o.annotations.filter((a) => a.tab == null || a.tab === tab);
+      const plot = await chart(tspec, rows, A, ot, width, all);
       // gridlines: Plot draws them at 10 % opacity, barely visible on the tinted background; set on the elements
       // (not in CSS) so the PNG export has them too
       for (const g of plot.querySelectorAll?.('[aria-label$="-grid"]') ?? []) g.setAttribute("stroke-opacity", 0.22);
