@@ -20,6 +20,7 @@ let FONT = '"Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
 let LOGO = null; // URL of the image in the top right corner of a PNG export
 let ADDRESS = null; // shown after the sources of a PNG export, e.g. "example.org/page"
 let FONT_CSS = null; // URL of the @font-face CSS embedded in a PNG export (else a stylesheet link to fonts/inter.css)
+let SELECT_GROUPS = {}; // groups of values offered at the top of every selection menu, e.g. { "Sousedé": ["Česko", …] }
 
 // Every option is optional; colours default to the Česko v číslech design.
 //   root      base URL of the data (a string or URL; default: the page's base URL)
@@ -31,6 +32,8 @@ let FONT_CSS = null; // URL of the @font-face CSS embedded in a PNG export (else
 //   logo      image URL for the PNG export (none by default)
 //   address   text after the sources in the PNG export (default: <html data-address="…">, else none)
 //   fontCss   URL of the @font-face CSS embedded in the PNG export
+//   selectGroups  { name: [values] }: groups offered at the top of the selection menu ("Sousedé", "Státy EU", …);
+//             a chart shows those that have at least one of its values
 export function configure(o = {}) {
   if (o.root != null) ROOT = new URL(o.root, document.baseURI);
   if (o.dataDir != null) DATA_DIR = o.dataDir.replace(/\/?$/, "/");
@@ -42,6 +45,7 @@ export function configure(o = {}) {
   if (o.logo !== undefined) LOGO = o.logo && String(o.logo);
   if (o.address !== undefined) ADDRESS = o.address;
   if (o.fontCss !== undefined) FONT_CSS = o.fontCss && String(o.fontCss);
+  if (o.selectGroups) SELECT_GROUPS = o.selectGroups;
 }
 
 // ---------- formatting (Czech) ----------
@@ -1070,12 +1074,34 @@ function frameSlider(values, start, onChange) {
   return h("div", { class: "chart-timeline" }, track, text);
 }
 
-// Button with a popover of checkboxes; onChange(values) gets the values ticked. show({a, values, chosen, defaults})
-// fills it (null hides it: a tab without categories)
+// Text for a search that ignores case and diacritics: "cesko" finds "Česko"
+const searchable = (text) => String(text).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+// Button with a popover of checkboxes; onChange(values) gets the values ticked. show({a, values, chosen, defaults,
+// groups}) fills it (null hides it: a tab without categories). groups = [{name, values}], one button each at the top,
+// which selects just that group. A long list (over 8 values) gets a search field.
 function selectMenu(id, onChange) {
   const text = h("span"), head = h("div", { class: "chart-select-head" });
+  const groupBar = h("div", { class: "chart-select-groups", role: "group", "aria-label": "Skupiny" });
+  const nothing = h("p", { class: "chart-select-none", hidden: true }, "Nic nenalezeno");
+  const search = h("input", {
+    type: "search", class: "chart-select-search", placeholder: "Hledat…", "aria-label": "Hledat", autocomplete: "off",
+    oninput: () => filter(),
+    // Enter ticks (or unticks) the first match, so that one can type a name and press Enter
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); boxes.find((b) => !b.closest("label").hidden)?.click(); } },
+  });
   const list = h("div", { class: "chart-select-list" }), actions = h("div", { class: "chart-select-actions" });
-  const menu = h("div", { class: "chart-select-menu", id, role: "group", hidden: true }, head, list, actions);
+  const menu = h("div", { class: "chart-select-menu", id, role: "group", hidden: true }, head, groupBar, search, list, nothing, actions);
+  const filter = () => {
+    const q = searchable(search.value.trim());
+    let any = false;
+    for (const b of boxes) {
+      const label = b.closest("label");
+      label.hidden = !!q && !searchable(label.textContent).includes(q);
+      any ||= !label.hidden;
+    }
+    nothing.hidden = any;
+  };
   const button = h("button", {
     class: "chart-tab chart-select-button", type: "button", "aria-expanded": "false", "aria-controls": id, title: "Vybrat zobrazené položky",
     onclick: () => toggle(menu.hidden),
@@ -1092,12 +1118,13 @@ function selectMenu(id, onChange) {
     menu.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
     document[open ? "addEventListener" : "removeEventListener"]("pointerdown", outside);
-    if (!open) return;
+    if (!open) { search.value = ""; return filter(); }
     menu.style.left = "0"; // under the button, moved left as far as needed to stay inside the card
     const card = node.closest(".chart-card").getBoundingClientRect(), box = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(card.left - box.left, Math.min(0, card.right - box.right))}px`;
+    if (!search.hidden) search.focus();
   }
-  let values = null, boxes = [];
+  let values = null, boxes = [], groupButtons = [];
   const show = (p) => {
     node.hidden = !p;
     if (!p) { values = null; return toggle(false); }
@@ -1108,6 +1135,12 @@ function selectMenu(id, onChange) {
       values = p.values;
       boxes = values.map(() => h("input", { type: "checkbox", onchange: () => onChange(values.filter((_, i) => boxes[i].checked)) }));
       list.replaceChildren(...values.map((v, i) => h("label", { class: "chart-select-item" }, boxes[i], h("span", {}, fmt(p.a, v)))));
+      search.hidden = values.length <= 8;
+      search.value = "";
+      filter();
+      groupButtons = p.groups.map((g) => h("button", { type: "button", class: "chart-select-group", onclick: () => onChange(g.values) }, g.name));
+      groupBar.replaceChildren(...groupButtons);
+      groupBar.hidden = !groupButtons.length;
       const action = (name, pickValues) => h("button", { type: "button", class: "chart-action", onclick: () => onChange(pickValues()) }, name);
       actions.replaceChildren(...[
         action("Vybrat vše", () => values),
@@ -1119,6 +1152,9 @@ function selectMenu(id, onChange) {
     head.hidden = !p.a.label;
     menu.setAttribute("aria-label", p.a.label || "Zobrazené položky");
     boxes.forEach((b, i) => { b.checked = p.chosen.includes(values[i]); });
+    // a group is pressed while exactly its values are selected
+    p.groups.forEach((g, i) => groupButtons[i]?.setAttribute("aria-pressed",
+      String(g.values.length === p.chosen.length && g.values.every((v) => p.chosen.includes(v)))));
   };
   return { node, show };
 }
@@ -1376,10 +1412,16 @@ export async function renderChart(el, id = el.dataset.chart) {
       refresh();
     });
     const png = h("button", { class: "chart-action", type: "button", onclick: () => downloadPng(pngSpec(), nodesAt, el) }, "Stáhnout PNG");
+    // groups of the site (configure({ selectGroups })) and of the chart (options.select_groups, which win on the same
+    // name), each with the values this tab has; those with none are left out
+    const groups = () => Object.entries({ ...SELECT_GROUPS, ...(o.select_groups ?? {}) }).map(([name, list]) => {
+      const names = new Set([list].flat().map(String));
+      return { name, values: pick.values.filter((v) => names.has(String(v))) };
+    }).filter((g) => g.values.length);
     const showPick = () => {
       const chosen = pick && pick.values.filter((v) => picks.get(pick.field).has(v));
       png.disabled = chosen?.length === 0;
-      picker.show(pick && { ...pick, chosen, defaults: o.select_default != null ? defaults(pick.field) : null });
+      picker.show(pick && { ...pick, chosen, defaults: o.select_default != null ? defaults(pick.field) : null, groups: groups() });
     };
     showPick();
     const tabs = ["Graf", "Tabulka"].map((name, i) =>

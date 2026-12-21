@@ -60,6 +60,7 @@ All of them are optional. The colours default to the Česko v číslech design.
 | `font` | Inter, system-ui, … | CSS `font-family` of the chart text |
 | `logo` | none | image URL for the PNG export |
 | `address` | `<html data-address>`, else none | text after the sources in the PNG export, e.g. the page address |
+| `selectGroups` | none | groups offered at the top of every selection menu, e.g. `{ "Sousedé": ["Česko", "Německo", …], "Státy EU": […] }`. A chart shows those that have at least one of its values |
 | `fontCss` | `<link href*="fonts/inter.css">` | the `@font-face` stylesheet embedded in the PNG export |
 
 The module also exports `renderChart(el, id)` for a single figure and `richText(root)` for the `[word::tooltip]` markup in page text. `renderAll(root = document, textRoot = <main>)` runs both.
@@ -158,6 +159,7 @@ aes = list(
 | `facet_scale` | line, bar, dot | `"independent"` (default): each panel its own y axis, to show each series' trend; `"shared"`: every panel on the same axis, so sizes can be compared |
 | `select` | line, bar, dot, scatter | the selection menu (see below): `FALSE` turns it off, `TRUE` shows it for two values too, `"column"` lists the values of that aesthetic's column |
 | `select_default` | line, bar, dot, scatter | values shown at first, e.g. `c("Česko", "Německo", "EU")` (default all) |
+| `select_groups` | line, bar, dot, scatter | groups offered at the top of the selection menu, e.g. `list("Sousedé" = c("Česko", "Německo", …))` |
 | `height` | all | chart height in px |
 | `annotations` | line, bar, dot, scatter | reference lines, see below |
 
@@ -168,6 +170,8 @@ aes = list(
 ```r
 options = list(select_default = c("Česko", "Slovensko", "Německo", "EU"))
 ```
+
+A list of more than 8 values gets a search field, which ignores case and diacritics ("cesko" finds "Česko"); Enter ticks the first match. Above the list, a button for each group selects just that group, e.g. "Sousedé" or "Státy EU". Groups for the whole site go to `configure({ selectGroups })`; a chart can add its own with `select_groups`, which wins over a site group of the same name. A group appears only when the chart has at least one of its values, and selects just those.
 
 A series keeps its colour whatever is selected; those in `select_default` take the first colours of the palette. Maps, pyramids and the `colour` of a `range` chart have no menu.
 

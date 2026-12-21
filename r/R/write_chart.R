@@ -37,7 +37,9 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map",
     #'   bar: fill), each panel with its own y axis; options$facet_scale = "shared" puts them on one axis
     #'   options$select, options$select_default: the menu where the reader chooses which categories (countries, ...) are
     #'   drawn. It appears by itself from 3 values up; select = FALSE turns it off, TRUE shows it for 2 values too,
-    #'   "column" lists the values of that column; select_default = c("\u010cesko", ...) are the values shown at first
+    #'   "column" lists the values of that column; select_default = c("\u010cesko", ...) are the values shown at first;
+    #'   select_groups = list(Sousedé = c(...), ...) adds buttons at the top of the menu that select one group
+    #'   (groups for a whole site go to configure({ selectGroups }) in JS)
     # write_chart(
     #     df = ,
     #     id = "",
@@ -111,7 +113,12 @@ write_chart <- function(df, id, type = c("line", "bar", "dot", "scatter", "map",
               "select_default needs the selection menu (select = FALSE turns it off)" =
                   is.null(options$select_default) || !isFALSE(select),
               "select_default has a value that is not in the data (check the spelling)" =
-                  all(as.character(options$select_default) %in% cat_values)
+                  all(as.character(options$select_default) %in% cat_values),
+              "select_groups must be a named list of value vectors, list(Sousedé = c(...))" =
+                  is.null(options$select_groups) || (is.list(options$select_groups) && !is.null(names(options$select_groups)) &&
+                      all(names(options$select_groups) != "") && all(map_lgl(options$select_groups, is.atomic))),
+              "select_groups has a value that is not in the data (check the spelling)" =
+                  all(as.character(unlist(options$select_groups)) %in% cat_values)
     )
     csv_name <- paste0(id, ".csv")
     write_csv(df, file.path(dir, csv_name), na = "")
