@@ -142,7 +142,7 @@ aes = list(
 | `horizontal` | bar | horizontal bars (default: when there are more than 6 text categories) |
 | `stack` | bar | `FALSE` puts `fill` groups side by side instead of stacking |
 | `totals` | bar | stacked bars: a dark tick at each bar's net total (negative parts subtracted) |
-| `sort` | bar | `"desc"` or `"asc"` by value |
+| `sort` | bar | `"desc"` or `"asc"` by value (stacked bars: by their total). Set on a `y` aesthetic instead, it applies only in that tab |
 | `sort_last` | bar, dot | categories kept at the end of a sorted chart (and of each facet panel), e.g. `"Ostatní"` |
 | `sort_by` | dot | a value of the `colour` column: rows ordered by that series (lowest on top; highest with `sort = "desc"`), again in each tab |
 | `range` | dot | `c(from, point, to)`, three values of the `colour` column: each row (each year, when `x` is a year) becomes a line from `from` to `to` with end caps and a point at `point`; highlighted rows in colour, the rest grey; the tooltip lists every series |
@@ -165,7 +165,7 @@ aes = list(
 
 **Value axis.** The axis ends at a tick at or above the highest value (annotations included), so there is always a grid line above the data. `y_domain` overrides this.
 
-**Selection menu.** A chart with at least three categories gets a "Výběr" button with a list of checkboxes, where the reader chooses which of them are drawn. It lists the text categories of a bar or dot chart (e.g. one bar per country), else its colour series; the `colour` of a line chart; the `colour` of a scatter plot, else its `label`. The selection also applies to the facets, the table and the PNG; the CSV stays complete. With `select_default` the data can hold many countries and the chart open with a few:
+**Selection menu.** A chart with at least three categories gets a "Výběr" button with a list of checkboxes, where the reader chooses which of them are drawn. It lists the text categories of a bar or dot chart (e.g. one bar per country), else its colour series; the `colour` of a line chart; the `colour` of a scatter plot, else its `label`. The selection also applies to the facets, the table and the PNG; the CSV stays complete. With `select_default` the data can hold many countries and the chart open with a few; the menu then lists them alphabetically, while the chart keeps its own order:
 
 ```r
 options = list(select_default = c("Česko", "Slovensko", "Německo", "EU"))

@@ -439,9 +439,10 @@ function barChart(spec, data, A, o, width, all) {
   const grouped = fillA && o.stack === false;
 
   let domain = cats;
-  if (o.sort) {
+  const sort = A.y.sort ?? o.sort; // a sort on the y aesthetic wins over options: each tab can have its own order
+  if (sort) {
     const total = d3.rollup(data, (v) => d3.sum(v, (d) => d[y]), (d) => d[cat]);
-    domain = sortLast(d3.sort(cats, (c) => (o.sort === "asc" ? total.get(c) : -total.get(c))), o);
+    domain = sortLast(d3.sort(cats, (c) => (sort === "asc" ? total.get(c) : -total.get(c))), o);
   }
   const every = Math.ceil(cats.length / Math.min(12, Math.max(2, Math.floor(width / 60)))); // thin out crowded labels (e.g. years)
   const catScale = {
@@ -1363,6 +1364,9 @@ export async function renderChart(el, id = el.dataset.chart) {
     const setPick = () => {
       const a = selectAes(tabType(), A, o, tabRows(data));
       const field = a && label(a), values = a ? distinct(tabRows(data), field) : [];
+      // a long list (select_default: more values than are shown at first) is alphabetical, so that a country can be found;
+      // the chart keeps the order of the data
+      if (o.select_default != null) values.sort((x, y) => String(x).localeCompare(String(y), "cs"));
       pick = values.length >= (o.select != null || o.select_default != null ? 2 : 3) ? { a, field, values } : null;
       if (pick && !picks.has(field)) picks.set(field, defaults(field));
     };

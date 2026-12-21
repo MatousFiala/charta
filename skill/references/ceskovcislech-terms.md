@@ -70,3 +70,14 @@ for the glossary of another project. Left column: use this. Right column: not th
 | `54 m²` reference flat (typical rented 2+kk / 2+1) | 70 m² |
 | `postavených či rekonstruovaných` (age of housing stock) | postavených |
 | `mediánová` | medianová |
+
+## Emissions
+
+| Use | Not |
+|---|---|
+| `CO₂`, `CO₂e`, `CH₄`, `N₂O` (subscripts) | CO², CO2e |
+| units `Mt CO₂e`, `t CO₂e na obyvatele`, `t CO₂ na obyvatele`, `kg CO₂e na 1 000 Kč HDP` | mil. t, tCO2e, /rok, na osobu |
+| `Roční emise` | Současné emise |
+| `Emisní intenzita HDP` | Emisní intenzita ekonomiky |
+| `oxid dusný`; methane 28× (IPCC AR5, as in the inventories), N₂O 273× (AR6) | oxid dusičnatý, 27× for N₂O |
+| `dovozce emisí` | importér |
