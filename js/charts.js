@@ -20,9 +20,48 @@ let FONT = '"Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
 let LOGO = null; // URL of the image in the top right corner of a PNG export
 let ADDRESS = null; // shown after the sources of a PNG export, e.g. "example.org/page"
 let FONT_CSS = null; // URL of the @font-face CSS embedded in a PNG export (else a stylesheet link to fonts/inter.css)
+let LANG = "cs"; // language of the interface and of the numbers and dates: a key of TEXTS
 let SELECT_GROUPS = {}; // groups of values offered at the top of every selection menu, e.g. { "Sousedé": ["Česko", …] }
 
+// ---------- texts of the interface ----------
+// One set per language; T is the one in use. locale: for numbers and sorting, dates: options of toLocaleDateString()
+const TEXTS = {
+  cs: {
+    locale: "cs-CZ", dates: {}, percentGap: "\u00a0",
+    noData: "Bez dat", logScale: "(barva dle logaritmické škály)",
+    range: (label, from, to, mid) => `${label}: čára ${from} až ${to}, bod ${mid}`,
+    source: "Zdroj", sources: "Zdroje", updated: "Aktualizováno", dataNote: "Poznámka k datům",
+    fromYear: "Od roku", toYear: "Do roku", year: "Rok",
+    groups: "Skupiny", noMatch: "Nic nenalezeno", searchHint: "Hledat…", search: "Hledat",
+    pickTitle: "Vybrat zobrazené položky", pick: "Výběr", pickMenu: "Zobrazené položky",
+    pickAll: "Vybrat vše", pickNone: "Zrušit vše", pickDefault: "Výchozí výběr",
+    pickEmpty: "Vyberte alespoň jednu položku.", pickNoData: "Pro tento výběr nejsou žádná data.",
+    facetTitle: "Samostatný graf pro každou řadu", facet: "Rozdělit",
+    chart: "Graf", table: "Tabulka", measure: "Zobrazený ukazatel",
+    png: "Stáhnout PNG", csv: "Stáhnout data (CSV)",
+    failed: (id, message) => `Graf „${id}“ se nepodařilo načíst (${message}).`,
+  },
+  en: {
+    locale: "en-GB", dates: { day: "numeric", month: "short", year: "numeric" }, percentGap: "",
+    noData: "No data", logScale: "(logarithmic colour scale)",
+    range: (label, from, to, mid) => `${label}: line from ${from} to ${to}, dot at ${mid}`,
+    source: "Source", sources: "Sources", updated: "Updated", dataNote: "Note on the data",
+    fromYear: "From year", toYear: "To year", year: "Year",
+    groups: "Groups", noMatch: "Nothing found", searchHint: "Search…", search: "Search",
+    pickTitle: "Choose what is shown", pick: "Selection", pickMenu: "Items shown",
+    pickAll: "Select all", pickNone: "Clear all", pickDefault: "Default selection",
+    pickEmpty: "Select at least one item.", pickNoData: "There are no data for this selection.",
+    facetTitle: "A separate chart for each series", facet: "Split",
+    chart: "Chart", table: "Table", measure: "Indicator shown",
+    png: "Download PNG", csv: "Download data (CSV)",
+    failed: (id, message) => `The chart “${id}” could not be loaded (${message}).`,
+  },
+};
+let T = TEXTS[LANG];
+
 // Every option is optional; colours default to the Česko v číslech design.
+//   lang      language of the interface, numbers and dates: "cs" (default) or "en"; the texts of the charts
+//             themselves come from their data, so each language needs its own dataDir
 //   root      base URL of the data (a string or URL; default: the page's base URL)
 //   dataDir   folder of the {id}.json + .csv files, relative to root (default "chart_data/")
 //   geoDir    folder of the map boundaries, relative to root (default "geo/")
@@ -35,6 +74,11 @@ let SELECT_GROUPS = {}; // groups of values offered at the top of every selectio
 //   selectGroups  { name: [values] }: groups offered at the top of the selection menu ("Sousedé", "Státy EU", …);
 //             a chart shows those that have at least one of its values
 export function configure(o = {}) {
+  if (o.lang != null) {
+    if (!TEXTS[o.lang]) throw new Error(`unknown language "${o.lang}" (known: ${Object.keys(TEXTS).join(", ")})`);
+    LANG = o.lang;
+    T = TEXTS[LANG];
+  }
   if (o.root != null) ROOT = new URL(o.root, document.baseURI);
   if (o.dataDir != null) DATA_DIR = o.dataDir.replace(/\/?$/, "/");
   if (o.geoDir != null) GEO_DIR = o.geoDir.replace(/\/?$/, "/");
@@ -48,14 +92,15 @@ export function configure(o = {}) {
   if (o.selectGroups) SELECT_GROUPS = o.selectGroups;
 }
 
-// ---------- formatting (Czech) ----------
+// ---------- formatting ----------
 // Every aesthetic may carry a `format` (see write_chart() in R/utils.R):
 //   number  2005 -> "2 005" (default for numeric columns)
 //   year    2005 -> "2005"
 //   percent 0.25 -> "25 %"  (a share; the unit defaults to "%")
+// (as written in Czech; in English "2,005" and "25%")
 const NBSP = "\u00a0";
-const number = (v, digits) => v.toLocaleString("cs-CZ", { maximumFractionDigits: digits });
-const date = (v) => new Date(v).toLocaleDateString("cs-CZ");
+const number = (v, digits) => v.toLocaleString(T.locale, { maximumFractionDigits: digits });
+const date = (v) => new Date(v).toLocaleDateString(T.locale, T.dates);
 const FORMATS = {
   // ticks keep their precision, values are rounded to about three significant digits
   number: (v, tick) => number(v, tick ? 3 : Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2),
@@ -70,7 +115,7 @@ function fmt(a, v, { unit = false, tick = false } = {}) {
   if (v instanceof Date) return date(v);
   if (typeof v !== "number") return String(v);
   const text = (FORMATS[a?.format] ?? FORMATS.number)(v, tick);
-  return unit && text && unitOf(a) ? text + NBSP + unitOf(a) : text;
+  return unit && text && unitOf(a) ? text + (/^[%‰]$/.test(unitOf(a)) ? T.percentGap : NBSP) + unitOf(a) : text;
 }
 // a long unit ("na 100 000 obyvatel") would crowd every tick: it goes to the axis title instead
 const longUnit = (a) => (unitOf(a)?.length ?? 0) > 8;
@@ -515,7 +560,7 @@ function rangeChart(spec, data, A, o, width) {
   const valAxis = { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y) };
   const zero = o.y_zero ?? false;
   const key = h("div", { class: "chart-legend" },
-    `${A.colour.label}: čára ${fmt(A.colour, from)} až ${fmt(A.colour, to)}, bod ${fmt(A.colour, mid)}`);
+    T.range(A.colour.label, fmt(A.colour, from), fmt(A.colour, to), fmt(A.colour, mid)));
   let plot;
   if (vertical) {
     const cap = 0.3; // half-width of the end caps, in years
@@ -714,7 +759,7 @@ async function mapChart(spec, data, A, o, width) {
       hi ? Plot.geo(fc.features.filter((f) => hi(row(f))), { fill: "none", stroke: INK, strokeWidth: 2.5 }) : null,
       // tooltip of the region whose centre is nearest to the pointer
       Plot.tip(fc.features, Plot.pointer(Plot.centroid({
-        title: (f) => (row(f) ? title(row(f)) : "Bez dat"),
+        title: (f) => (row(f) ? title(row(f)) : T.noData),
         maxRadius: 100,
       }))),
     ],
@@ -726,7 +771,7 @@ async function mapChart(spec, data, A, o, width) {
   const legendWidth = Math.min(width, 360);
   const fit = Math.max(2, Math.floor((legendWidth - 40) / (tickWidth + 12)));
   const legend = plot.legend("color", {
-    label: withUnit(A.fill) + (log ? " (barva dle logaritmické škály)" : ""), width: legendWidth, height: 54, marginLeft: 20, marginRight: 20,
+    label: withUnit(A.fill) + (log ? ` ${T.logScale}` : ""), width: legendWidth, height: 54, marginLeft: 20, marginRight: 20,
     ticks: log ? logTicks(c.fill_domain ?? d3.extent(data, (d) => d[A.fill.field]), legendWidth - 40, (v) => fmt(A.fill, v, { tick: true })) : fit,
     tickFormat: (v) => fmt(A.fill, v, { tick: true }),
     style: { fontFamily: FONT, fontSize: "13px" },
@@ -966,7 +1011,7 @@ function dataTable(spec, data) {
   const head = (c) => (c.a ? withUnit(c.a) : c.label);
   const cell = (c, v) => (c.a ? fmt(c.a, v) : raw(v));
   const isNum = (c) => typeof data.find((d) => d[c.field] != null)?.[c.field] === "number";
-  const collator = new Intl.Collator("cs", { numeric: true });
+  const collator = new Intl.Collator(LANG, { numeric: true });
   const table = h("table", { class: "chart-table" });
   const draw = () => {
     const sort = tableSorts.get(spec);
@@ -1018,8 +1063,8 @@ function sourceLine(spec) {
       : [`${name} (`, ...list.flatMap((s, j) => [j ? ", " : "", link(s, String(j + 1))]), ")"]),
   ]);
   return h("div", { class: "chart-source" },
-    groups.length ? [groups.length > 1 || groups[0][1].length > 1 ? "Zdroje: " : "Zdroj: ", ...parts] : null,
-    spec.last_updated ? ` · Aktualizováno ${date(spec.last_updated)}` : null,
+    groups.length ? [groups.length > 1 || groups[0][1].length > 1 ? `${T.sources}: ` : `${T.source}: `, ...parts] : null,
+    spec.last_updated ? ` · ${T.updated} ${date(spec.last_updated)}` : null,
     spec.data_note ? [" · ", dataNote(spec)] : null);
 }
 
@@ -1030,7 +1075,7 @@ function dataNote(spec) {
     class: "chart-note-button", type: "button", "aria-describedby": id,
     onclick: () => button.focus(), // Safari does not focus buttons on click
     onkeydown: (e) => e.key === "Escape" && button.blur(),
-  }, "ⓘ Poznámka k datům");
+  }, `ⓘ ${T.dataNote}`);
   return h("span", { class: "chart-note" }, button, h("span", { class: "chart-note-tip", role: "tooltip", id }, plain(spec.data_note)));
 }
 
@@ -1038,7 +1083,7 @@ function dataNote(spec) {
 function yearSlider(years, gap, onChange) {
   const last = years.length - 1;
   const input = (name, at) => h("input", { type: "range", min: 0, max: last, step: 1, value: at, "aria-label": name });
-  const from = input("Od roku", 0), to = input("Do roku", last);
+  const from = input(T.fromYear, 0), to = input(T.toYear, last);
   const fromLabel = h("span", { class: "timeline-year" }), toLabel = h("span", { class: "timeline-year" });
   const track = h("div", { class: "timeline-track" }, h("div", { class: "timeline-fill" }), from, to);
   const sync = (moved) => {
@@ -1061,7 +1106,7 @@ function yearSlider(years, gap, onChange) {
 // Slider with one handle over `values`, starting at `start`; calls onChange(value)
 function frameSlider(values, start, onChange) {
   const last = values.length - 1;
-  const input = h("input", { type: "range", min: 0, max: last, step: 1, value: Math.max(0, values.indexOf(start)), "aria-label": "Rok" });
+  const input = h("input", { type: "range", min: 0, max: last, step: 1, value: Math.max(0, values.indexOf(start)), "aria-label": T.year });
   const text = h("span", { class: "timeline-year" });
   const track = h("div", { class: "timeline-track" }, h("div", { class: "timeline-fill" }), input);
   const sync = (moved) => {
@@ -1083,10 +1128,10 @@ const searchable = (text) => String(text).normalize("NFD").replace(/\p{M}/gu, ""
 // which selects just that group. A long list (over 8 values) gets a search field.
 function selectMenu(id, onChange) {
   const text = h("span"), head = h("div", { class: "chart-select-head" });
-  const groupBar = h("div", { class: "chart-select-groups", role: "group", "aria-label": "Skupiny" });
-  const nothing = h("p", { class: "chart-select-none", hidden: true }, "Nic nenalezeno");
+  const groupBar = h("div", { class: "chart-select-groups", role: "group", "aria-label": T.groups });
+  const nothing = h("p", { class: "chart-select-none", hidden: true }, T.noMatch);
   const search = h("input", {
-    type: "search", class: "chart-select-search", placeholder: "Hledat…", "aria-label": "Hledat", autocomplete: "off",
+    type: "search", class: "chart-select-search", placeholder: T.searchHint, "aria-label": T.search, autocomplete: "off",
     oninput: () => filter(),
     // Enter ticks (or unticks) the first match, so that one can type a name and press Enter
     onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); boxes.find((b) => !b.closest("label").hidden)?.click(); } },
@@ -1104,7 +1149,7 @@ function selectMenu(id, onChange) {
     nothing.hidden = any;
   };
   const button = h("button", {
-    class: "chart-tab chart-select-button", type: "button", "aria-expanded": "false", "aria-controls": id, title: "Vybrat zobrazené položky",
+    class: "chart-tab chart-select-button", type: "button", "aria-expanded": "false", "aria-controls": id, title: T.pickTitle,
     onclick: () => toggle(menu.hidden),
   });
   button.innerHTML = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5l1.5 1.5L5 2M1 10l1.5 1.5L5 8.5M7.5 3.5H13M7.5 10H13"/></svg>';
@@ -1130,7 +1175,7 @@ function selectMenu(id, onChange) {
     node.hidden = !p;
     if (!p) { values = null; return toggle(false); }
     const all = p.chosen.length === p.values.length;
-    text.textContent = all ? "Výběr" : `Výběr ${p.chosen.length}/${p.values.length}`;
+    text.textContent = all ? T.pick : `${T.pick} ${p.chosen.length}/${p.values.length}`;
     const same = values?.length === p.values.length && values.every((v, i) => v === p.values[i]);
     if (!same) { // other values (first time, or another tab); otherwise the checkboxes stay, and with them the focus
       values = p.values;
@@ -1144,14 +1189,14 @@ function selectMenu(id, onChange) {
       groupBar.hidden = !groupButtons.length;
       const action = (name, pickValues) => h("button", { type: "button", class: "chart-action", onclick: () => onChange(pickValues()) }, name);
       actions.replaceChildren(...[
-        action("Vybrat vše", () => values),
-        action("Zrušit vše", () => []),
-        p.defaults && action("Výchozí výběr", () => values.filter((v) => p.defaults.has(v))),
+        action(T.pickAll, () => values),
+        action(T.pickNone, () => []),
+        p.defaults && action(T.pickDefault, () => values.filter((v) => p.defaults.has(v))),
       ].filter(Boolean));
     }
     head.textContent = p.a.label;
     head.hidden = !p.a.label;
-    menu.setAttribute("aria-label", p.a.label || "Zobrazené položky");
+    menu.setAttribute("aria-label", p.a.label || T.pickMenu);
     boxes.forEach((b, i) => { b.checked = p.chosen.includes(values[i]); });
     // a group is pressed while exactly its values are selected
     p.groups.forEach((g, i) => groupButtons[i]?.setAttribute("aria-pressed",
@@ -1268,7 +1313,7 @@ async function downloadPng(spec, render, host) {
     const names = sourceGroups(spec).map(([name]) => name).join(", ");
     // the page the chart is on, e.g. ceskovcislech.org/hdp_rust (configure({ address }) or <html data-address>)
     const address = (ADDRESS ?? document.documentElement.dataset.address ?? "").replace(/\/$/, "");
-    const sourceLines = wrapLines(measure, `Zdroj: ${names}${address ? ` · ${address}` : ""}`, width);
+    const sourceLines = wrapLines(measure, `${T.source}: ${names}${address ? ` · ${address}` : ""}`, width);
     const top = pad + titleLines.length * 28 + subLines.length * 21 + 14;
     const bottom = 16 + sourceLines.length * 18 + pad - 6;
 
@@ -1366,7 +1411,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       const field = a && label(a), values = a ? distinct(tabRows(data), field) : [];
       // a long list (select_default: more values than are shown at first) is alphabetical, so that a country can be found;
       // the chart keeps the order of the data
-      if (o.select_default != null) values.sort((x, y) => String(x).localeCompare(String(y), "cs"));
+      if (o.select_default != null) values.sort((x, y) => String(x).localeCompare(String(y), LANG));
       pick = values.length >= (o.select != null || o.select_default != null ? 2 : 3) ? { a, field, values } : null;
       if (pick && !picks.has(field)) picks.set(field, defaults(field));
     };
@@ -1399,7 +1444,7 @@ export async function renderChart(el, id = el.dataset.chart) {
     // Facet toggle (options.facet): one small chart per series, and back
     let faceted = false;
     const facetButton = o.facet && facetAes(spec, A) && h("button", {
-      class: "chart-tab chart-facet-toggle", type: "button", "aria-pressed": "false", title: "Samostatný graf pro každou řadu",
+      class: "chart-tab chart-facet-toggle", type: "button", "aria-pressed": "false", title: T.facetTitle,
       onclick: () => {
         faceted = !faceted;
         facetButton.setAttribute("aria-pressed", String(faceted));
@@ -1407,7 +1452,8 @@ export async function renderChart(el, id = el.dataset.chart) {
         draw();
       },
     });
-    if (facetButton) facetButton.innerHTML = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="5" height="5" rx="1"/><rect x="8" y="1" width="5" height="5" rx="1"/><rect x="1" y="8" width="5" height="5" rx="1"/><rect x="8" y="8" width="5" height="5" rx="1"/></svg><span>Rozdělit</span>';
+    if (facetButton) facetButton.innerHTML = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="5" height="5" rx="1"/><rect x="8" y="1" width="5" height="5" rx="1"/><rect x="1" y="8" width="5" height="5" rx="1"/><rect x="8" y="8" width="5" height="5" rx="1"/></svg><span></span>';
+    if (facetButton) facetButton.lastElementChild.textContent = T.facet;
     const facetWrap = facetButton && h("div", { class: "chart-tabs" }, facetButton);
     const picker = selectMenu(`chart-select-${id}`, (values) => {
       const other = [...picks.get(pick.field)].filter((v) => !pick.values.includes(v)); // values of other tabs only
@@ -1415,7 +1461,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       showPick();
       refresh();
     });
-    const png = h("button", { class: "chart-action", type: "button", onclick: () => downloadPng(pngSpec(), nodesAt, el) }, "Stáhnout PNG");
+    const png = h("button", { class: "chart-action", type: "button", onclick: () => downloadPng(pngSpec(), nodesAt, el) }, T.png);
     // groups of the site (configure({ selectGroups })) and of the chart (options.select_groups, which win on the same
     // name), each with the values this tab has; those with none are left out
     const groups = () => Object.entries({ ...SELECT_GROUPS, ...(o.select_groups ?? {}) }).map(([name, list]) => {
@@ -1428,7 +1474,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       picker.show(pick && { ...pick, chosen, defaults: o.select_default != null ? defaults(pick.field) : null, groups: groups() });
     };
     showPick();
-    const tabs = ["Graf", "Tabulka"].map((name, i) =>
+    const tabs = [T.chart, T.table].map((name, i) =>
       h("button", {
         class: "chart-tab", type: "button", "aria-pressed": String(i === 0),
         onclick: () => {
@@ -1439,7 +1485,7 @@ export async function renderChart(el, id = el.dataset.chart) {
           table.hidden = i !== 1;
         },
       }, name));
-    const switcher = tabList.length > 1 && h("div", { class: tabList.length > 3 ? "chart-switch chart-switch-many" : "chart-switch", role: "group", "aria-label": "Zobrazený ukazatel" },
+    const switcher = tabList.length > 1 && h("div", { class: tabList.length > 3 ? "chart-switch chart-switch-many" : "chart-switch", role: "group", "aria-label": T.measure },
       tabList.map((t) => h("button", {
         class: "chart-tab", type: "button", "aria-pressed": String(t.id === tab),
         onclick: (e) => {
@@ -1468,7 +1514,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       h("div", { class: "chart-footer" },
         sourceLine(spec),
         h("div", { class: "chart-actions" },
-          h("a", { class: "chart-action", href: csvUrl, download: `${id}.csv` }, "Stáhnout data (CSV)"),
+          h("a", { class: "chart-action", href: csvUrl, download: `${id}.csv` }, T.csv),
           png)),
     ].filter(Boolean));
 
@@ -1483,8 +1529,8 @@ export async function renderChart(el, id = el.dataset.chart) {
     async function nodesAt(width) { // the chart (with its legends) as drawn at `width`
       // tabs of a line or bar chart: only the rows that have this tab's y (a tab may use its own rows)
       const rows = tabRows(shown), all = tabRows(data);
-      if (pick && !pick.values.some((v) => picks.get(pick.field).has(v))) return [h("p", { class: "chart-empty" }, "Vyberte alespoň jednu položku.")];
-      if (pick && !rows.length) return [h("p", { class: "chart-empty" }, "Pro tento výběr nejsou žádná data.")];
+      if (pick && !pick.values.some((v) => picks.get(pick.field).has(v))) return [h("p", { class: "chart-empty" }, T.pickEmpty)];
+      if (pick && !rows.length) return [h("p", { class: "chart-empty" }, T.pickNoData)];
       // a tab may draw as another chart type (tabs = list(list(id, label, type = "bar")))
       const type = tabType();
       const tspec = { ...spec, type, aes };
@@ -1502,7 +1548,7 @@ export async function renderChart(el, id = el.dataset.chart) {
     new ResizeObserver(() => requestAnimationFrame(draw)).observe(body);
   } catch (err) {
     console.error(`Chart ${id}:`, err);
-    el.replaceChildren(h("p", { class: "chart-error" }, `Graf „${id}“ se nepodařilo načíst (${err.message}).`));
+    el.replaceChildren(h("p", { class: "chart-error" }, T.failed(id, err.message)));
   }
 }
 

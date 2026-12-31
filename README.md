@@ -5,7 +5,7 @@ Interactive chart cards for static websites. D3+Plot chart generated based on js
 - **R** (`r/`, the package `charta`): `write_chart()` writes `chart_data/{id}.csv` with the data and `chart_data/{id}.json` with the chart specification.
 - **JavaScript** (`js/`): `charts.js` turns every `<figure data-chart="id">` on a page into a chart card. A card has a title, a chart/table switch, tabs, a year slider, a facet toggle, a menu to select the categories shown, sources, and CSV and PNG download. A click on a table column header sorts by it: numbers highest first, text A–Z; a second click reverses the order, a third restores the order of the data. It is built on Observable Plot 0.6.17 and d3 7.9.0, served from `js/vendor/` with their ISC licences. There is no build step and no CDN.
 
-The UI text and number formatting are Czech.
+The UI text and number formatting are Czech by default, English with `configure({ lang: "en" })`.
 
 ## Setup
 
@@ -51,6 +51,7 @@ All of them are optional. The colours default to the Česko v číslech design.
 
 | option | default | meaning |
 |---|---|---|
+| `lang` | `"cs"` | language of the interface, numbers and dates: `"cs"` or `"en"` (the texts are in `TEXTS` in `js/charts.js`). The titles, labels and data of the charts come from the data folder, so give each language its own `dataDir` |
 | `root` | the page's base URL | base URL that `dataDir` and `geoDir` are resolved against |
 | `dataDir` | `"chart_data/"` | folder of the `{id}.json` and `.csv` files |
 | `geoDir` | `"geo/"` | folder of the map boundaries (GeoJSON) |
