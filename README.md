@@ -137,7 +137,7 @@ aes = list(
 | `y_log` | line | logarithmic y axis |
 | `trend` | scatter | `TRUE` adds a least-squares line with its 95 % band |
 | `x_zero`, `x_domain` | scatter | start the x axis at zero (default `FALSE`, like `y_zero`); fixed x range |
-| `y_domain` | line, bar, dot, scatter | fixed axis range, used exactly as given, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero) |
+| `y_domain` | line, bar, dot, scatter | fixed axis range, used exactly as given, e.g. `c(0, 10)`; bars are cut off at its lower end (an axis that does not start at zero). Set on a `y` aesthetic instead, it applies only in that tab |
 | `highlight` | line, bar | series drawn in colour, the rest in grey |
 | `colour_scheme` | line, bar, dot | ordered series (e.g. wage levels) in shades of one colour, light to dark in data order: any d3 scheme with one hue, e.g. `"blues"`, `"greens"`, `"purples"` |
 | `horizontal` | bar | horizontal bars (default: when there are more than 6 text categories) |

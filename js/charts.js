@@ -1536,6 +1536,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       const tspec = { ...spec, type, aes };
       const chart = faceted && facetAes(tspec, A) ? facetChart : TYPES[type];
       const ot = { ...o, picked: pick && { field: pick.field, values: picks.get(pick.field) } };
+      if (A.y?.y_domain) ot.y_domain = A.y.y_domain; // on the y aesthetic it wins over options: each tab can have its own axis range
       // annotations with a `tab` are drawn in that tab only
       if (o.annotations) ot.annotations = o.annotations.filter((a) => a.tab == null || a.tab === tab);
       const plot = await chart(tspec, rows, A, ot, width, all);
