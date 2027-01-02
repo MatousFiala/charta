@@ -341,10 +341,24 @@ function annotationMarks(o, { ch = { x: "x", y: "y" }, xValue = (v) => v, xRange
     if (v == null || Number.isNaN(v)) return [];
     const channel = ch[along];
     const vertical = channel === "x";
+    // `from`: a horizontal line that starts at this x (a target that came into force), cut at the years shown
+    const start = a.from != null && !vertical && xRange ? (xRange[0] instanceof Date ? new Date(a.from) : +a.from) : null;
+    if (start != null && start >= xRange[1]) return [];
     const rule = (vertical ? Plot.ruleX : Plot.ruleY)([v], {
-      stroke: INK_3, strokeWidth: 1, strokeDasharray: a.dash === false ? null : "4 3",
+      ...(start != null && start > xRange[0] ? { x1: start, x2: xRange[1] } : {}),
+      stroke: vertical && a.outside ? INK : INK_3, strokeWidth: 1, strokeDasharray: a.dash === false ? null : "4 3",
     });
-    if (!a.label) return [rule];
+    // `point`: a dot on the line, at this value of the other axis
+    const p = a.point == null ? null : along === "y" ? xValue(a.point) : +a.point;
+    const dot = p == null ? [] : [Plot.dot([{ v, p }], { [channel]: "v", [ch[along === "x" ? "y" : "x"]]: "p", r: 5, fill: INK, stroke: BG, strokeWidth: 1.5 })];
+    if (!a.label) return [rule, ...dot];
+    // `outside = true`: horizontal text above the top end of a vertical line, clear of the bars
+    if (vertical && a.outside) {
+      if (o.panel && !o.panel.first) return [rule, ...dot];
+      return [rule, ...dot, Plot.text([{ v, label: plain(a.label) }], {
+        x: "v", text: "label", frameAnchor: "top", textAnchor: "start", lineAnchor: "bottom", dx: -2, dy: -4, fill: INK_2, fontSize: 12,
+      })];
+    }
     const align = { center: "middle", centre: "middle", middle: "middle", bottom: "bottom" }[a.align] ?? "top";
     const text = Plot.text([{ v, label: plain(a.label) }], {
       [channel]: "v", text: "label",
@@ -357,11 +371,13 @@ function annotationMarks(o, { ch = { x: "x", y: "y" }, xValue = (v) => v, xRange
         }
         : { // at the right end of the line
           frameAnchor: "right", textAnchor: "end",
+          // a line that starts at `from` has its label there, `offset` px higher to clear the data
+          ...(start != null ? { frameAnchor: "left", textAnchor: "start", ...(start > xRange[0] ? { x: () => start } : {}) } : {}),
           lineAnchor: { top: "bottom", middle: "middle", bottom: "top" }[align],
-          dy: { top: -3, middle: 0, bottom: 3 }[align],
+          dy: { top: -3 - (a.offset ?? 0), middle: 0, bottom: 3 + (a.offset ?? 0) }[align],
         }),
     });
-    return [rule, text];
+    return [rule, text, ...dot];
   });
 }
 
@@ -497,8 +513,8 @@ function barChart(spec, data, A, o, width, all) {
   // stacked bars reach the sum of the positive parts of their category, and down to that of the negative ones
   const tops = grouped ? data.map((d) => d[y])
     : d3.rollups(data, (v) => [d3.sum(v, (d) => Math.max(0, d[y])), d3.sum(v, (d) => Math.min(0, d[y]))], (d) => d[cat]).flatMap((r) => r[1]);
-  tops.push(...annotationValues(o));
-  const longest = d3.max(cats, (c) => String(c).length);
+  tops.push(...annotationValues(o), ...(o.panel?.tops ?? []));
+  const longest = d3.max(o.panel?.cats ?? cats, (c) => String(c).length);
   const left = horizontal ? Math.min(250, longest * 7.5 + 12) : null;
   const { domain: valDomain, ticks, right } = horizontal ? fitScale(A.y, tops, o, width - left) : valueScale(A.y, tops, o);
   const title = tipText(spec.aes);
@@ -510,12 +526,15 @@ function barChart(spec, data, A, o, width, all) {
     height: o.height ?? (horizontal ? domain.length * (grouped ? 44 : 26) + 50 : undefined),
     marginLeft: left ?? axisMargin(A.y, ticks),
     marginRight: right,
-    marginBottom: horizontal ? 48 : undefined,
+    marginBottom: horizontal ? (o.panel && !o.panel.last ? 8 : 48) : undefined,
+    ...(o.panel ? { marginTop: 32, height: domain.length * 26 + 32 + (o.panel.last ? 48 : 8) } : {}),
     [catCh]: grouped ? { axis: null } : catScale,
     [facetCh]: grouped ? catScale : undefined,
-    [valCh]: { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: valDomain, ticks },
-    color: fillA ? colourScale(all, fillA, o) : undefined,
+    [valCh]: { label: shown(A.y) ? axisLabel(A.y) : null, grid: true, tickFormat: tickOf(A.y), domain: valDomain, ticks,
+      ...(o.panel && !o.panel.last ? { axis: null } : {}) },
+    color: fillA ? { ...colourScale(all, fillA, o), ...(o.panel && !o.panel.first ? { legend: false } : {}) } : undefined,
     marks: [
+      o.panel ? Plot.text([o.panel.title], { frameAnchor: "top-left", dx: -left, dy: -24, fontWeight: 600, fontSize: 13.5, fill: "currentColor", text: (d) => d }) : null,
       mark(data, {
         [grouped ? facetCh : catCh]: cat,
         ...(grouped ? { [catCh]: fill } : {}),
@@ -534,6 +553,19 @@ function barChart(spec, data, A, o, width, all) {
   // fill already gives the colours: the highlighted categories get a bold label instead
   if (hi && fillA) boldTicks(plot, data.filter(hi).map((d) => d[cat]));
   return plot;
+}
+
+// options.panels = a text column: horizontal bars in one panel per value of it, below each other, with one value axis
+// and one legend for all
+function panelBars(spec, data, A, o, width, all) {
+  const cat = label(A.x), y = A.y.field, groups = distinct(data, o.panels);
+  // the ends of the bars: sums of the positive and of the negative parts
+  const tops = d3.rollups(data, (v) => [d3.sum(v, (d) => Math.max(0, d[y])), d3.sum(v, (d) => Math.min(0, d[y]))], (d) => d[o.panels], (d) => d[cat])
+    .flatMap(([, cats]) => cats.flatMap(([, ends]) => ends));
+  return h("div", {}, groups.map((title, i) => barChart(spec, data.filter((d) => d[o.panels] === title), A, {
+    ...o, horizontal: true, height: undefined,
+    panel: { title, tops, cats: distinct(data, cat), first: i === 0, last: i === groups.length - 1 },
+  }, width, all)));
 }
 
 // options.range = c(from, point, to) on a dot chart: three values of the colour column. Each row (or year, when x is
@@ -725,6 +757,8 @@ async function mapChart(spec, data, A, o, width) {
   const key = o.geo_key ?? "NUTS_ID";
   const rows = new Map(data.map((d) => [String(d[A.geometry.field]), d]));
   const row = (f) => rows.get(String(f.properties[key]));
+  // features without the key are not regions: lines such as the frame of a cutout
+  const regions = fc.features.filter((f) => f.properties[key] != null), frames = fc.features.filter((f) => f.properties[key] == null);
   const title = tipText(spec.aes);
   const hi = highlighter(A);
   // colour settings on the fill aesthetic win over options: each tab can have its own scale
@@ -739,7 +773,7 @@ async function mapChart(spec, data, A, o, width) {
   const plot = Plot.plot({
     ...base(o, width),
     height: o.height ?? Math.ceil(height),
-    projection: { type: o.projection ?? "mercator", domain: fc },
+    projection: { type: o.projection ?? "mercator", domain: fc, inset: frames.length ? 1 : 0 }, // so a frame at the edge is not cut off
     color: {
       // midpoint: two-sided scale around that value (e.g. 0 for a change); scheme: a name, or a list of colours
       type: diverging ? "diverging" : log ? "log" : "linear", pivot: diverging ? c.midpoint : undefined,
@@ -752,13 +786,14 @@ async function mapChart(spec, data, A, o, width) {
     marks: [
       // a two-sided scale is pale in the middle, where white borders would vanish
       // thin dark borders keep neighbours with similar colours apart and pale areas off the page
-      Plot.geo(fc.features, { fill: (f) => row(f)?.[A.fill.field], stroke: INK, strokeWidth: 0.4 }),
+      Plot.geo(regions, { fill: (f) => row(f)?.[A.fill.field], stroke: INK, strokeWidth: 0.4 }),
+      frames.length ? Plot.geo(frames, { fill: "none", stroke: INK_3, strokeWidth: 0.8 }) : null,
       // highlight: colour is the data here, so highlighted regions get a dark outline
       // (white under dark, so that the outline shows on both ends of the colour scale)
-      hi ? Plot.geo(fc.features.filter((f) => hi(row(f))), { fill: "none", stroke: BG, strokeWidth: 5 }) : null,
-      hi ? Plot.geo(fc.features.filter((f) => hi(row(f))), { fill: "none", stroke: INK, strokeWidth: 2.5 }) : null,
+      hi ? Plot.geo(regions.filter((f) => hi(row(f))), { fill: "none", stroke: BG, strokeWidth: 5 }) : null,
+      hi ? Plot.geo(regions.filter((f) => hi(row(f))), { fill: "none", stroke: INK, strokeWidth: 2.5 }) : null,
       // tooltip of the region whose centre is nearest to the pointer
-      Plot.tip(fc.features, Plot.pointer(Plot.centroid({
+      Plot.tip(regions, Plot.pointer(Plot.centroid({
         title: (f) => (row(f) ? title(row(f)) : T.noData),
         maxRadius: 100,
       }))),
@@ -897,6 +932,8 @@ function facetChart(spec, data, A, o, width, all) {
   const shared = o.facet_scale === "shared" ? extent(data) : null;
   const xs = d3.sort(new Set(data.map((d) => d[x])));
   const title = tipText(spec.aes);
+  const dash = A.linetype && label(A.linetype); // dashes as in the whole chart
+  const dashValues = dash ? [...new Set(all.map((d) => d[dash]))] : [null];
   // highlight: bold category label, as in a bar chart whose fill is taken
   const hi = highlighter(A);
   // categories instead of years (e.g. countries): each panel is a horizontal bar chart, sorted highest first
@@ -954,7 +991,9 @@ function facetChart(spec, data, A, o, width, all) {
     const every = Math.ceil(xs.length / Math.max(2, Math.floor((pw - left) / Math.max(42, widest + 12))));
     const marks = spec.type === "bar"
       ? [Plot.barY(rows, { x, y, fill: colour, title, tip: true }), Plot.ruleY([0])]
-      : [Plot.ruleY([0]), Plot.line(rows, { x, y, stroke: colour, strokeWidth: 2 }),
+      : [Plot.ruleY([0]),
+        ...dashValues.map((v, i) => Plot.line(dash ? rows.filter((d) => d[dash] === v) : rows,
+          { x, y, stroke: colour, strokeWidth: 2, strokeDasharray: DASHES[i % DASHES.length] })),
         Plot.dot(last ? [last] : [], { x, y, fill: colour, r: 3.5 }),
         Plot.tip(rows, Plot.pointerX({ x, y, title }))];
     return Plot.plot({
@@ -1079,11 +1118,12 @@ function dataNote(spec) {
   return h("span", { class: "chart-note" }, button, h("span", { class: "chart-note-tip", role: "tooltip", id }, plain(spec.data_note)));
 }
 
-// Year slider with two handles; calls onChange(firstYear, lastYear). `gap` = fewest steps between the handles.
-function yearSlider(years, gap, onChange) {
+// Year slider with two handles; calls onChange(firstYear, lastYear). `gap` = fewest steps between the handles,
+// `first` = the year where the left handle starts.
+function yearSlider(years, gap, first, onChange) {
   const last = years.length - 1;
   const input = (name, at) => h("input", { type: "range", min: 0, max: last, step: 1, value: at, "aria-label": name });
-  const from = input(T.fromYear, 0), to = input(T.toYear, last);
+  const from = input(T.fromYear, Math.max(0, years.indexOf(first))), to = input(T.toYear, last);
   const fromLabel = h("span", { class: "timeline-year" }), toLabel = h("span", { class: "timeline-year" });
   const track = h("div", { class: "timeline-track" }, h("div", { class: "timeline-fill" }), from, to);
   const sync = (moved) => {
@@ -1391,8 +1431,12 @@ export async function renderChart(el, id = el.dataset.chart) {
     const frames = ff ? d3.sort(new Set(data.map((d) => d[ff]))) : [];
     const kind = A.linetype && label(A.linetype);
     const start = o.frame ?? (kind ? d3.max(data.filter((d) => d[kind] === data[0][kind]), (d) => d[ff]) : frames.at(-1));
+    // Year slider: any line or bar chart whose x is a year (options.timeline = false turns it off). Starts at options.from
+    const xf = A.x?.field; // tabs share the x column
+    const years = (spec.type === "line" || spec.type === "bar") && A.x?.format === "year" && o.timeline !== false
+      ? d3.sort(new Set(data.map((d) => d[xf]).filter(Number.isFinite))) : [];
     // `shown` = the rows left by the slider (`within`) and by the selection menu
-    let within = ff ? (d) => d[ff] === start : () => true;
+    let within = ff ? (d) => d[ff] === start : years.includes(o.from) ? (d) => d[xf] >= o.from : () => true;
     let shown, stale = false;
 
     // Selection menu: `picks` keeps the chosen values of each column (tabs can have their own), `pick` is the menu
@@ -1430,17 +1474,13 @@ export async function renderChart(el, id = el.dataset.chart) {
       draw();
     };
 
-    // Year slider: any line or bar chart whose x is a year (options.timeline = false turns it off)
-    const xf = A.x?.field; // tabs share the x column
-    const years = (spec.type === "line" || spec.type === "bar") && A.x?.format === "year" && o.timeline !== false
-      ? d3.sort(new Set(data.map((d) => d[xf]).filter(Number.isFinite))) : [];
     const update = (keep) => {
       within = keep;
       refresh();
     };
     const slider = ff
       ? frames.length > 1 && frameSlider(frames, start, (v) => update((d) => d[ff] === v))
-      : years.length > 2 && yearSlider(years, spec.type === "line" ? 1 : 0, (a, b) => update((d) => d[xf] >= a && d[xf] <= b));
+      : years.length > 2 && yearSlider(years, spec.type === "line" ? 1 : 0, o.from, (a, b) => update((d) => d[xf] >= a && d[xf] <= b));
     // Facet toggle (options.facet): one small chart per series, and back
     let faceted = false;
     const facetButton = o.facet && facetAes(spec, A) && h("button", {
@@ -1534,7 +1574,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       // a tab may draw as another chart type (tabs = list(list(id, label, type = "bar")))
       const type = tabType();
       const tspec = { ...spec, type, aes };
-      const chart = faceted && facetAes(tspec, A) ? facetChart : TYPES[type];
+      const chart = faceted && facetAes(tspec, A) ? facetChart : type === "bar" && o.panels ? panelBars : TYPES[type];
       const ot = { ...o, picked: pick && { field: pick.field, values: picks.get(pick.field) } };
       if (A.y?.y_domain) ot.y_domain = A.y.y_domain; // on the y aesthetic it wins over options: each tab can have its own axis range
       // annotations with a `tab` are drawn in that tab only
@@ -1543,7 +1583,7 @@ export async function renderChart(el, id = el.dataset.chart) {
       // gridlines: Plot draws them at 10 % opacity, barely visible on the tinted background; set on the elements
       // (not in CSS) so the PNG export has them too
       for (const g of plot.querySelectorAll?.('[aria-label$="-grid"]') ?? []) g.setAttribute("stroke-opacity", 0.22);
-      return [type === "line" && !faceted && dashLegend(data, A), plot].filter(Boolean);
+      return [type === "line" && dashLegend(data, A), plot].filter(Boolean);
     }
     await draw();
     new ResizeObserver(() => requestAnimationFrame(draw)).observe(body);

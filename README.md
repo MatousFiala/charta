@@ -148,14 +148,16 @@ aes = list(
 | `sort_by` | dot | a value of the `colour` column: rows ordered by that series (lowest on top; highest with `sort = "desc"`), again in each tab |
 | `range` | dot | `c(from, point, to)`, three values of the `colour` column: each row (each year, when `x` is a year) becomes a line from `from` to `to` with end caps and a point at `point`; highlighted rows in colour, the rest grey; the tooltip lists every series |
 | `timeline` | line, bar | `FALSE` hides the year slider |
+| `from` | line, bar | year where the year slider starts; the reader can move it back to the first year |
 | `frame`, `reference` | pyramid | first frame shown; a frame drawn as an outline over the others |
 | `filter_latest` | all | name of a time column; only its newest period is drawn |
 | `scheme`, `reverse` | map | colour scheme (default `"blues"`; any Observable Plot scheme, or a list of colours, e.g. `c("#d6453d", "#ffffff", "#2e9a4f")`) and its direction. One-hue schemes (`blues`, `greens`, `greys`, `oranges`, `purples`, `reds`) skip their palest 20 %, so low values do not vanish into the page; the maps use these, darker = more |
 | `midpoint` | map | two-sided colour scale around this value, e.g. `0` for a change (default scheme `"rdylgn"`) |
 | `fill_domain` | map | fixed range of the colour scale, e.g. `c(-0.15, 0.15)`; values outside get the end colours |
-| `geo`, `geo_key` | map | file in `geo/` (default `kraje.geojson`) and the feature property matched to `geometry` (default `NUTS_ID`) |
+| `geo`, `geo_key` | map | file in `geo/` (default `kraje.geojson`) and the feature property matched to `geometry` (default `NUTS_ID`). Features without that property are drawn as plain lines, e.g. the frame of a cutout |
 | `projection` | map | default `"mercator"` |
 | `facet` | line, bar, dot | `TRUE` adds a toggle that splits the chart into one small chart per series (by `colour` on a line or dot chart, by `fill` on a bar chart), three across; each panel is titled with its series name. Bars over categories (e.g. countries) and dot charts become horizontal bars in each panel, sorted highest first |
+| `panels` | bar | a text column: horizontal bars in one titled panel per value of it, below each other, with a shared value axis and one legend |
 | `facet_columns` | line, bar, dot | at most this many panels across (default 3) |
 | `facet_scale` | line, bar, dot | `"independent"` (default): each panel its own y axis, to show each series' trend; `"shared"`: every panel on the same axis, so sizes can be compared |
 | `select` | line, bar, dot, scatter | the selection menu (see below): `FALSE` turns it off, `TRUE` shows it for two values too, `"column"` lists the values of that aesthetic's column |
@@ -182,7 +184,7 @@ A `colour` or `fill` aesthetic can fix the colour of each series with `colours`,
 
 On a map, `scheme`, `reverse`, `midpoint`, `fill_domain` and `fill_log` can also be set on a `fill` aesthetic, where they override `options`. That gives each tab its own colour scale, e.g. `list(type = "fill", field = "exekuce", tab = "exekuce", scheme = "oranges")`.
 
-`annotations` draws dashed reference lines with a label along them: `list(x = ...)` is a vertical line at a value of `x` (for bars, one of the categories), `list(y = ...)` a horizontal line at a value of `y`. A vertical line has vertical text, a horizontal one horizontal text above its right end. `dash = FALSE` makes the line solid; `label` is optional. `align` = `"top"` (default), `"centre"` or `"bottom"` places the label along a vertical line; for a horizontal line it puts the label above, on or below the line. Lines outside the years chosen with the slider are not drawn. With `tab = "..."` a line is drawn only in that tab.
+`annotations` draws dashed reference lines with a label along them: `list(x = ...)` is a vertical line at a value of `x` (for bars, one of the categories), `list(y = ...)` a horizontal line at a value of `y`. A vertical line has vertical text, a horizontal one horizontal text above its right end. `dash = FALSE` makes the line solid; `label` is optional. `align` = `"top"` (default), `"centre"` or `"bottom"` places the label along a vertical line; for a horizontal line it puts the label above, on or below the line. Lines outside the years chosen with the slider are not drawn. With `tab = "..."` a line is drawn only in that tab. `point` adds a dot on the line at that value of the other axis, e.g. `list(y = 1000, point = 2010)`. `from` starts a horizontal line at that year on a line chart, e.g. a target that came into force: `list(y = 2, from = 2010)`; its label then stands at that start, `offset` pixels further from the line if the data are in the way. On horizontal bars, `outside = TRUE` writes the label horizontally above the bars instead of across them.
 
 A pair of values, `list(x = c(from, to))` or `list(y = c(from, to))`, draws a span instead: a grey band behind the data, like recession bars (a recession, a reform period), with its label horizontal inside it, at the top of an x span, left-aligned and wrapped to the width of the band (`align = "bottom"` or `"centre"` moves it) and at the right end of a y span. A span is cut at the edge of the years chosen with the slider. Spans work on line, dot and scatter charts, not on bars.
 
